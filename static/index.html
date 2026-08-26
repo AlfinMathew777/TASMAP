@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TasMap — the brain for Tasmania's economy</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand">
+    <span class="brand-mark">TAS<span>MAP</span></span>
+    <span class="tagline">the brain for Tasmania's economy</span>
+  </div>
+  <nav id="viewswitch">
+    <button id="btn-map" class="active" onclick="showMap()">MAP</button>
+    <button id="btn-oracle" onclick="showOracle()">ORACLE</button>
+    <button id="btn-council" onclick="showCouncil()">COUNCIL</button>
+    <button id="btn-startups" onclick="showStartups()">STARTUPS</button>
+    <button id="btn-sectors" onclick="showSectors()">SECTORS</button>
+    <button id="btn-pipeline" onclick="showPipeline()">PIPELINE</button>
+    <button id="btn-ecosystem" onclick="showEcosystem()">ECOSYSTEM</button>
+    <button id="btn-market" onclick="showMarket()">MARKET</button>
+    <button id="btn-hospitality" onclick="location.href='hospitality.html'">HOSPITALITY</button>
+  </nav>
+  <div id="statstrip">
+    <div class="stat"><b id="stat-total">–</b><span>businesses mapped</span></div>
+    <div class="stat"><b id="stat-invisible">–</b><span>invisible online</span></div>
+    <div class="stat"><b id="stat-patterns">–</b><span>patterns found</span></div>
+    <div class="stat"><b id="stat-score">–</b><span>avg digital score</span></div>
+  </div>
+</header>
+
+<main>
+  <div id="map">
+    <div id="searchwrap">
+      <input id="mapsearch" type="text" placeholder="🔍  Search any Tasmanian business…"
+             autocomplete="off" oninput="searchInput()" onkeydown="searchKeys(event)">
+      <div id="searchresults"></div>
+    </div>
+  </div>
+
+  <aside id="panel">
+    <nav id="breadcrumb"></nav>
+    <div id="panel-body"></div>
+  </aside>
+</main>
+
+<footer id="legend">
+  <span><i class="dot dot-teach"></i>TEACH · invisible (score &lt; 30)</span>
+  <span><i class="dot dot-build"></i>BUILD · partial presence</span>
+  <span><i class="dot dot-grow"></i>GROW · strong presence (75+)</span>
+  <button id="btn-abr-layer" onclick="toggleAbrLayer()">◌ registered layer (ABR)</button>
+  <button id="btn-planes" onclick="togglePlanes()">✈ people flow + population</button>
+  <button id="btn-income" onclick="toggleIncome()">$ high-income</button>
+  <button id="btn-opennow" onclick="toggleOpenNow()">🕑 open now</button>
+  <span class="src">live data: OpenStreetMap + ABR · statewide Tasmania</span>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

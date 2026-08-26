@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TasMap — the brain for Tasmania's economy</title>
+<meta name="description" content="A living, field-verified map of every business in Tasmania. 4,427 mapped. 68% invisible online. The system that finds them.">
+<style>
+:root {
+  --bg:#0c1418; --card:#16252d; --card2:#121e24; --line:#24363f;
+  --ink:#e8f0ee; --dim:#93a8a4; --moss:#7fb069; --amber:#f4a259;
+  --sea:#3d8ea9; --red:#e4572e;
+  --serif: Cambria, Georgia, "Times New Roman", serif;
+  --sans: "Segoe UI", system-ui, Arial, sans-serif;
+}
+* { box-sizing:border-box; margin:0; }
+html { scroll-behavior:smooth; }
+body { background:var(--bg); color:var(--ink); font-family:var(--sans); line-height:1.6; }
+section { max-width:1080px; margin:0 auto; padding:70px 24px; }
+h2 { font-family:var(--serif); font-size:clamp(26px,4vw,38px); margin-bottom:10px; }
+.kicker { font-size:12px; letter-spacing:3px; color:var(--moss); font-weight:700; text-transform:uppercase; margin-bottom:14px; }
+.sub { color:var(--dim); font-size:16px; max-width:760px; }
+.grid { display:grid; gap:18px; margin-top:34px; }
+.g2 { grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); }
+.g3 { grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:26px; }
+.card h3 { font-size:13px; letter-spacing:2px; text-transform:uppercase; margin-bottom:10px; }
+.card p { font-size:14.5px; color:var(--ink); }
+.card .note { color:var(--dim); font-size:13px; margin-top:8px; }
+.big { font-family:var(--serif); font-weight:700; font-size:clamp(34px,5vw,52px); color:var(--amber); line-height:1.1; }
+.lbl { font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--dim); margin-top:6px; }
+/* hero */
+#hero { text-align:center; padding:100px 24px 80px; }
+#hero .brand { font-family:var(--serif); font-size:clamp(52px,9vw,92px); font-weight:700; letter-spacing:6px; }
+#hero .brand span { color:var(--moss); }
+#hero .tag { font-family:var(--serif); font-style:italic; font-size:clamp(19px,3vw,26px); color:var(--moss); margin:14px 0 18px; }
+#hero .sub { margin:0 auto 44px; }
+.statrow { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:16px; max-width:960px; margin:0 auto; }
+.stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:24px 12px 18px; }
+.live { display:inline-block; margin-top:40px; font-size:12px; color:var(--dim); border:1px solid var(--line); border-radius:20px; padding:6px 16px; }
+.live i { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--moss); margin-right:8px; animation:pulse 2s infinite; }
+@keyframes pulse { 50% { opacity:.3; } }
+/* problem bars */
+.bar-row { display:flex; align-items:center; gap:14px; margin:12px 0; }
+.bar-row .rname { width:180px; font-size:13.5px; color:var(--ink); flex-shrink:0; }
+.bar-row .track { flex:1; height:14px; background:var(--card2); border-radius:7px; overflow:hidden; }
+.bar-row .fill { height:100%; background:var(--red); border-radius:7px; }
+.bar-row .pct { width:48px; font-family:var(--serif); font-weight:700; color:var(--red); font-size:15px; }
+.bignum { font-family:var(--serif); font-size:clamp(72px,12vw,120px); font-weight:700; color:var(--red); line-height:1; }
+/* ladder */
+.ladder .price { font-family:var(--serif); font-size:26px; font-weight:700; margin:6px 0 2px; }
+.ladder .count { color:var(--amber); font-weight:700; font-size:13px; }
+/* oracle chain */
+.chain li { font-size:13.5px; color:var(--dim); margin:6px 0 6px 18px; }
+.conf { font-family:var(--serif); color:var(--amber); font-weight:700; }
+/* footer */
+#close { text-align:center; padding:90px 24px; }
+#close .mantra { font-family:var(--serif); font-size:clamp(28px,5vw,44px); font-weight:700; line-height:1.35; }
+#close .brandfoot { font-family:var(--serif); letter-spacing:6px; color:var(--amber); font-weight:700; margin-top:44px; }
+.divider { border:none; border-top:1px solid var(--line); max-width:1080px; margin:0 auto; }
+a.btn { display:inline-block; background:var(--moss); color:#17250f; font-weight:700; padding:13px 30px; border-radius:12px; text-decoration:none; margin-top:28px; }
+a.btn:hover { filter:brightness(1.1); }
+.foot-note { color:var(--dim); font-size:12px; margin-top:30px; }
+</style>
+</head>
+<body>
+
+<section id="hero">
+  <div class="brand">TAS<span>MAP</span></div>
+  <div class="tag">The brain for Tasmania's economy.</div>
+  <p class="sub">A living, field-verified map of every business on the island —
+  already running, already finding money.</p>
+  <div class="statrow">
+    <div class="stat"><div class="big">4,427</div><div class="lbl">businesses mapped</div></div>
+    <div class="stat"><div class="big">68%</div><div class="lbl">invisible online</div></div>
+    <div class="stat"><div class="big">137,249</div><div class="lbl">active TAS ABNs tracked</div></div>
+    <div class="stat"><div class="big">638</div><div class="lbl">patterns found</div></div>
+  </div>
+  <div class="live"><i></i>every number on this page is a live measurement from the running system</div>
+</section>
+
+<hr class="divider">
+
+<section>
+  <div class="kicker">The problem — measured, not guessed</div>
+  <h2>7 in 10 Tasmanian businesses are invisible online.</h2>
+  <p class="sub">3,027 of 4,427 mapped businesses have no website. Average digital-presence
+  score: 24.7 / 100. Customers search, don't find, and the sale goes to whoever shows up.</p>
+  <div class="grid g2">
+    <div class="card" style="text-align:center; display:flex; flex-direction:column; justify-content:center">
+      <div class="bignum">68%</div>
+      <div class="lbl" style="margin-top:12px">of mapped businesses cannot be found online</div>
+    </div>
+    <div class="card">
+      <h3 style="color:var(--dim)">Invisibility by region</h3>
+      <div class="bar-row"><span class="rname">North West</span><span class="track"><span class="fill" style="width:86%"></span></span><span class="pct">86%</span></div>
+      <div class="bar-row"><span class="rname">West Coast</span><span class="track"><span class="fill" style="width:86%"></span></span><span class="pct">86%</span></div>
+      <div class="bar-row"><span class="rname">Launceston &amp; North</span><span class="track"><span class="fill" style="width:76%"></span></span><span class="pct">76%</span></div>
+      <div class="bar-row"><span class="rname">Huon &amp; Channel</span><span class="track"><span class="fill" style="width:76%"></span></span><span class="pct">76%</span></div>
+      <div class="bar-row"><span class="rname">Greater Hobart</span><span class="track"><span class="fill" style="width:71%"></span></span><span class="pct">71%</span></div>
+    </div>
+  </div>
+</section>
+
+<hr class="divider">
+
+<section>
+  <div class="kicker">The market</div>
+  <h2>A whole state's economy, small enough to own.</h2>
+  <div class="grid g3">
+    <div class="card"><div class="big">137,249</div><div class="lbl">active ABNs in Tasmania</div>
+      <p class="note">From the national business register, ingested weekly.</p></div>
+    <div class="card"><div class="big">56,243</div><div class="lbl">actively trading (GST)</div>
+      <p class="note">The honest coverage denominator — 7.9% mapped so far.</p></div>
+    <div class="card"><div class="big">55,062</div><div class="lbl">registered, on no map</div>
+      <p class="note">Tradies, services, home businesses — the dark market, already located to postcode.</p></div>
+  </div>
+  <div class="card" style="margin-top:18px; background:var(--card2)">
+    <p><b style="color:var(--moss)">Why Tasmania first:</b> the lowest business density and
+    lowest churn of any Australian state — a stable dataset is the cheapest one to keep fresh.
+    Total coverage of one defensible territory beats a thin slice of a big one.</p>
+  </div>
+</section>
+
+<hr class="divider">
+
+<section>
+  <div class="kicker">The product — working software, not a mock-up</div>
+  <h2>One living map. Five levels. Five lenses.</h2>
+  <div class="grid g2">
+    <div class="card"><h3 style="color:var(--moss)">The Map</h3>
+      <p>Drill Island → Region → Town → Street → Business. 4,427 colour-coded dots plus 118
+      postcode bubbles holding the 55,062 unmapped. Five lenses at every level: Geography,
+      People, Businesses, Challenges, Opportunities.</p></div>
+    <div class="card"><h3 style="color:var(--amber)">The Oracle</h3>
+      <p>Five analyst agents vote on 530+ live news and grant signals. 37 open predictions
+      with causal chains and confidence — every one automatically graded 30 days later.</p></div>
+    <div class="card"><h3 style="color:var(--sea)">The Council View</h3>
+      <p>Coverage, freshness and verification metrics, human review of every proposed change,
+      CSV export, and a public, versioned scoring methodology.</p></div>
+    <div class="card"><h3 style="color:var(--red)">The Field App</h3>
+      <p>Phone-first verification: walk a street, fix a record, tap verify. Works on Wi-Fi or
+      mobile data. Every visit stamps provenance into the record.</p></div>
+  </div>
+</section>
+
+<hr class="divider">
+
+<section>
+  <div class="kicker">Traction — what the system already did by itself</div>
+  <h2>The machine is running. Daily. Unattended.</h2>
+  <div class="grid g3">
+    <div class="card"><div class="big" style="color:var(--moss)">819</div><div class="lbl">businesses enriched from their own websites</div></div>
+    <div class="card"><div class="big" style="color:var(--moss)">426</div><div class="lbl">websites discovered for "invisible" businesses</div></div>
+    <div class="card"><div class="big">1,582</div><div class="lbl">records linked to a verified ABN</div></div>
+    <div class="card"><div class="big">676</div><div class="lbl">social profiles captured</div></div>
+    <div class="card"><div class="big" style="color:var(--sea)">530+</div><div class="lbl">live signals watched</div></div>
+    <div class="card"><div class="big" style="color:var(--sea)">4,427</div><div class="lbl">records queued for field verification, priority-ranked</div></div>
+  </div>
+  <div class="card" style="margin-top:18px; background:var(--card2)">
+    <p><b style="color:var(--moss)">Every fact carries provenance</b> — source, method,
+    timestamp — and every score is reproducible from stored inputs. That audit trail is what
+    a government client requires.</p>
+  </div>
+</section>
+
+<hr class="divider">
+
+<section>
+  <div class="kicker">The intelligence layer</div>
+  <h2>It doesn't list businesses. It predicts them.</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3 style="color:var(--moss)">Sector call — live</h3>
+      <p style="font-family:var(--serif); font-size:20px"><b>Health — <span class="conf">94% confidence</span></b></p>
+      <p class="note">Public funding is flowing into the sector while 9 of 10 health businesses
+      in Hobart CBD can't be found online. Rising demand + invisible supply = a capturable gap.</p>
+      <h3 style="color:var(--moss); margin-top:22px">Warm lead — live</h3>
+      <p style="font-family:var(--serif); font-size:17px"><b>Ashgrove Cheese Factory — <span class="conf">76%</span></b></p>
+      <p class="note">Already buys marketing (active socials) · reachable by email · verified
+      trading ABN · measured gap vs peers 27/100.</p>
+    </div>
+    <div class="card">
+      <h3 style="color:var(--dim)">How a prediction is made</h3>
+      <ol class="chain">
+        <li><b style="color:var(--ink)">WATCH</b> — 530+ live signals: news, grants, the map's own data</li>
+        <li><b style="color:var(--ink)">VOTE</b> — five analyst agents score every sector; disagreement lowers confidence</li>
+        <li><b style="color:var(--ink)">PREDICT</b> — ranked calls with causal chains, every input shown</li>
+        <li><b style="color:var(--ink)">CHECK</b> — every prediction graded 30 days later. Accuracy compounds.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<hr class="divider">
+
+<section>
+  <div class="kicker">Business model</div>
+  <h2>A ladder for owners. A subscription for government.</h2>
+  <div class="grid g3 ladder">
+    <div class="card" style="text-align:center"><h3 style="color:var(--red)">Teach</h3>
+      <div class="price">Free</div><div class="count">2,904 candidates on the map today</div>
+      <p class="note">A plain-language audit of where they're invisible. Builds the trust that opens doors.</p></div>
+    <div class="card" style="text-align:center"><h3 style="color:var(--amber)">Build</h3>
+      <div class="price">$300 – $1,200</div><div class="count">936 candidates on the map today</div>
+      <p class="note">Website, profile, photos — a fast, visible win.</p></div>
+    <div class="card" style="text-align:center"><h3 style="color:var(--moss)">Grow</h3>
+      <div class="price">$400+ / month</div><div class="count">587 candidates on the map today</div>
+      <p class="note">The monthly engine: content, ads, pattern intelligence.</p></div>
+  </div>
+  <div class="card" style="margin-top:18px; background:var(--card2)">
+    <p><b style="color:var(--moss)">The durable revenue is the data subscription.</b> Councils
+    already pay $23k–$36k per product per year for census-lagged demographic dashboards.
+    TasMap sells the same buyers business-level, field-fresh intelligence — and the services
+    ladder is what keeps that data fresh.</p>
+  </div>
+</section>
+
+<hr class="divider">
+
+<section>
+  <div class="kicker">The moat</div>
+  <h2>Scraped data dies. Verified data compounds.</h2>
+  <div class="grid g2">
+    <div class="card"><h3 style="color:var(--moss)">Identity spine</h3>
+      <p>Every record keyed to the national business register. Ambiguous matches stay
+      unlinked — the system never guesses.</p></div>
+    <div class="card"><h3 style="color:var(--moss)">Freshness SLA</h3>
+      <p>Every business re-verified within 183 days — the benchmark of the world's best
+      field-verified systems. The queue is built and priority-ranked.</p></div>
+    <div class="card"><h3 style="color:var(--moss)">Provenance</h3>
+      <p>An immutable log on every fact. Automated agents propose; humans approve. Nothing
+      enters the canonical record without a trail.</p></div>
+    <div class="card"><h3 style="color:var(--moss)">Published standard</h3>
+      <p>The scoring methodology is public and versioned. When councils cite the score,
+      the score becomes infrastructure.</p></div>
+  </div>
+  <p class="foot-note" style="text-align:center; font-style:italic">Sensis scraped and sold ads:
+  A$2.25bn of revenue collapsed to a $250m exit. 2GIS, CoStar and D&amp;B verified in the field:
+  they became infrastructure. TasMap is built on the second pattern.</p>
+</section>
+
+<hr class="divider">
+
+<section id="close">
+  <div class="mantra">Understand the island.<br>Help everyone win.<br>Own the map.</div>
+  <p class="sub" style="margin:26px auto 0">TasMap starts with one business and ends as the brain
+  of Tasmania's economy. Every step earns the next. Every step builds data nobody can take away.</p>
+  <a class="btn" href="/">Open the living map →</a>
+  <div class="brandfoot">TASMAP</div>
+  <p class="foot-note">All figures are live measurements from the TasMap system, August 2026.
+  Methodology: <a href="/methodology.html" style="color:var(--sea)">public &amp; versioned</a>.</p>
+</section>
+
+</body>
+</html>

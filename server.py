@@ -1,0 +1,1112 @@
+"""TasMap HTTP server — stdlib only (no installs needed).
+
+Serves the static frontend and a small JSON API over tasmap.db.
+
+Run:  python server.py   ->  http://localhost:8765
+"""
+import json
+import sqlite3
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+from db import connect
+from engine import aggregate_lenses
+import demand_rings
+import domesday
+import crm
+import routes as walk_routes
+import ecosystem
+import ecosystem_questions
+import sector_churn
+import value_ladder
+import federal_analysis
+import federal_group
+import people_flow
+import premium_index
+import supply_watch
+import tasmania_segments
+
+ROOT = Path(__file__).parent
+STATIC = ROOT / "static"
+PORT = 8765
+HOST = "0.0.0.0"   # LAN-visible so field verifiers can work from a phone
+LOOPBACK = {"127.0.0.1", "::1"}
+
+
+def get_field_key(con):
+    """Shared PIN for write actions from non-local devices (phones on the
+    LAN). Generated once, stored in meta."""
+    row = con.execute("SELECT value FROM meta WHERE key='field_key'").fetchone()
+    if row:
+        return row["value"]
+    import secrets
+    key = f"{secrets.randbelow(1000000):06d}"
+    con.execute("INSERT INTO meta (key, value) VALUES ('field_key', ?)", (key,))
+    con.commit()
+    return key
+
+
+def envelope(data=None, error=None):
+    return {"success": error is None, "data": data, "error": error}
+
+
+def rows_to_dicts(rows):
+    return [dict(r) for r in rows]
+
+
+def biz_public(row):
+    """Business row -> API shape (opportunities as a list, not JSON text)."""
+    d = dict(row)
+    try:
+        d["opportunities"] = json.loads(d.get("opportunities") or "[]")
+    except (TypeError, json.JSONDecodeError):
+        d["opportunities"] = []
+    return d
+
+
+# ---- API handlers -----------------------------------------------------------
+
+def _inject_people(con, lenses, region=None, suburb=None):
+    """Fill the People lens with real data: census population + airport flow."""
+    people = {}
+    # population (ABS Census 2021, SAL localities)
+    try:
+        if suburb:
+            row = con.execute(
+                "SELECT population FROM town_population WHERE town=?", (suburb,)).fetchone()
+            if row:
+                people["population"] = row["population"]
+                people["population_label"] = f"Residents of {suburb} (Census 2021)"
+        elif region:
+            from towns import TOWNS
+            names = [t[0] for t in TOWNS if t[1] == region]
+            if region == "Greater Hobart":
+                names += ["Hobart CBD", "Battery Point / Salamanca", "North Hobart",
+                          "West Hobart", "South Hobart", "Sandy Bay"]
+            if names:
+                marks = ",".join("?" * len(names))
+                total = con.execute(
+                    f"SELECT SUM(population) FROM town_population WHERE town IN ({marks})",
+                    names).fetchone()[0]
+                if total:
+                    people["population"] = total
+                    people["population_label"] = (
+                        f"Residents across {region}'s listed towns (Census 2021)")
+        else:
+            row = con.execute("SELECT value FROM meta WHERE key='tas_population'").fetchone()
+            if row:
+                people["population"] = int(row["value"])
+                people["population_label"] = "Tasmania residents (Census 2021)"
+    except sqlite3.Error:
+        pass
+    # airport flow (BITRE)
+    try:
+        airports = people_flow.summary(con)
+        if region:
+            airports = [a for a in airports if a["region"] == region]
+        if airports and not suburb:
+            people["airports"] = [{k: a[k] for k in ("code", "label", "latest_ym",
+                                                     "latest_pax", "yoy_pct", "rolling_12m")}
+                                  for a in airports]
+    except Exception:
+        pass
+    if people:
+        people["note"] = "Population: ABS Census 2021 · Flow: BITRE airport data."
+        lenses["people"] = people
+    return lenses
+
+
+def api_island(con, params):
+    rows = rows_to_dicts(con.execute("SELECT * FROM businesses").fetchall())
+    lenses = _inject_people(con, aggregate_lenses(rows, "Tasmania — the whole island"))
+    regions = rows_to_dicts(con.execute(
+        """SELECT COALESCE(region, 'Unassigned') AS region,
+                  COUNT(*) AS businesses,
+                  ROUND(AVG(digital_score)) AS avg_score,
+                  SUM(CASE WHEN website IS NULL OR website='' THEN 1 ELSE 0 END) AS invisible,
+                  AVG(lat) AS lat, AVG(lon) AS lon
+           FROM businesses GROUP BY 1 ORDER BY businesses DESC"""
+    ).fetchall())
+    seed_row = con.execute("SELECT value FROM meta WHERE key='last_seed'").fetchone()
+    return {
+        "lenses": lenses,
+        "regions": regions,
+        "last_seed": seed_row["value"] if seed_row else None,
+    }
+
+
+def api_region(con, params):
+    name = (params.get("name") or [""])[0].strip()
+    if not name:
+        raise ValueError("missing ?name=")
+    rows = rows_to_dicts(con.execute(
+        "SELECT * FROM businesses WHERE region=?", (name,)).fetchall())
+    if not rows:
+        raise ValueError(f"no businesses found for region '{name}'")
+    towns = rows_to_dicts(con.execute(
+        """SELECT suburb, COUNT(*) AS businesses,
+                  ROUND(AVG(digital_score)) AS avg_score,
+                  AVG(lat) AS lat, AVG(lon) AS lon
+           FROM businesses WHERE region=?
+           GROUP BY suburb ORDER BY businesses DESC""", (name,)).fetchall())
+    return {"lenses": _inject_people(con, aggregate_lenses(rows, name), region=name),
+            "towns": towns}
+
+
+def api_suburb(con, params):
+    name = (params.get("name") or [""])[0].strip()
+    if not name:
+        raise ValueError("missing ?name=")
+    rows = rows_to_dicts(con.execute(
+        "SELECT * FROM businesses WHERE suburb=?", (name,)).fetchall())
+    if not rows:
+        raise ValueError(f"no businesses found for suburb '{name}'")
+    streets = rows_to_dicts(con.execute(
+        """SELECT COALESCE(NULLIF(street,''),'(street unknown)') AS street,
+                  COUNT(*) AS businesses, ROUND(AVG(digital_score)) AS avg_score,
+                  AVG(lat) AS lat, AVG(lon) AS lon
+           FROM businesses WHERE suburb=?
+           GROUP BY 1 ORDER BY businesses DESC""", (name,)).fetchall())
+    return {"lenses": _inject_people(con, aggregate_lenses(rows, name), suburb=name),
+            "streets": streets, "region": rows[0].get("region")}
+
+
+def api_street(con, params):
+    suburb = (params.get("suburb") or [""])[0].strip()
+    street = (params.get("street") or [""])[0].strip()
+    if not suburb or not street:
+        raise ValueError("missing ?suburb= or ?street=")
+    if street == "(street unknown)":
+        rows = con.execute(
+            "SELECT * FROM businesses WHERE suburb=? AND (street IS NULL OR street='') "
+            "ORDER BY digital_score ASC", (suburb,)).fetchall()
+    else:
+        rows = con.execute(
+            "SELECT * FROM businesses WHERE suburb=? AND street=? "
+            "ORDER BY digital_score ASC", (suburb, street)).fetchall()
+    dicts = rows_to_dicts(rows)
+    if not dicts:
+        raise ValueError("no businesses on that street")
+    return {
+        "lenses": aggregate_lenses(dicts, f"{street}, {suburb}"),
+        "businesses": [biz_public(r) for r in dicts],
+    }
+
+
+def api_business(con, params):
+    raw = (params.get("id") or [""])[0]
+    try:
+        biz_id = int(raw)
+    except ValueError:
+        raise ValueError("?id= must be an integer")
+    row = con.execute("SELECT * FROM businesses WHERE id=?", (biz_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"business {biz_id} not found")
+    biz = biz_public(row)
+    try:
+        biz["score_inputs"] = json.loads(biz.get("score_inputs") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        biz["score_inputs"] = {}
+    competitors = con.execute(
+        "SELECT COUNT(*) AS n FROM businesses WHERE sector=? AND suburb=? AND id != ?",
+        (row["sector"], row["suburb"], biz_id)).fetchone()["n"]
+    chain = con.execute(
+        "SELECT detail FROM relationships WHERE kind='chain' AND (a_id=? OR b_id=?) LIMIT 1",
+        (biz_id, biz_id)).fetchone()
+    prov = rows_to_dicts(con.execute(
+        "SELECT source, method, detail, created_at FROM provenance "
+        "WHERE business_id=? ORDER BY id DESC LIMIT 10", (biz_id,)).fetchall())
+    return {"business": biz, "competitors_same_town": competitors,
+            "chain": chain["detail"] if chain else None, "provenance": prov,
+            "crm": crm.status_for(con, biz_id)}
+
+
+def api_markers(con, params):
+    rows = con.execute(
+        """SELECT id, name, sector, lat, lon, digital_score, ladder_stage,
+                  suburb, street, region, opening_hours
+           FROM businesses"""
+    ).fetchall()
+    return {"markers": rows_to_dicts(rows)}
+
+
+def api_patterns(con, params):
+    rows = con.execute(
+        "SELECT * FROM patterns ORDER BY severity DESC, affected DESC LIMIT 25"
+    ).fetchall()
+    total = con.execute("SELECT COUNT(*) AS n FROM patterns").fetchone()["n"]
+    return {"patterns": rows_to_dicts(rows), "total": total}
+
+
+def api_oracle(con, params):
+    signals = rows_to_dicts(con.execute(
+        "SELECT * FROM signals ORDER BY created_at DESC, id DESC LIMIT 30").fetchall())
+    preds = rows_to_dicts(con.execute(
+        "SELECT * FROM oracle_predictions WHERE outcome IS NULL "
+        "ORDER BY confidence DESC").fetchall())
+    for p in preds:
+        for field in ("causal_chain", "agent_votes", "evidence"):
+            try:
+                p[field] = json.loads(p.get(field) or "[]")
+            except (TypeError, json.JSONDecodeError):
+                p[field] = [] if field != "agent_votes" else {}
+    tax = rows_to_dicts(con.execute(
+        "SELECT * FROM tax_entities ORDER BY COALESCE(tax_payable, 0) DESC LIMIT 15"
+    ).fetchall())
+    counts = dict(con.execute(
+        "SELECT source, COUNT(*) FROM signals GROUP BY source").fetchall())
+    last_run = con.execute(
+        "SELECT value FROM meta WHERE key='last_oracle_run'").fetchone()
+    return {
+        "signals": signals,
+        "predictions": preds,
+        "tax": tax,
+        "signal_counts": counts,
+        "last_run": last_run["value"] if last_run else None,
+    }
+
+
+def api_abr_layer(con, params):
+    rows = rows_to_dicts(con.execute(
+        "SELECT * FROM abr_postcodes ORDER BY unmapped_count DESC").fetchall())
+    total = sum(r["unmapped_count"] for r in rows)
+    return {"postcodes": rows, "total_unmapped": total}
+
+
+def api_abr_postcode(con, params):
+    pc = (params.get("pc") or [""])[0].strip()
+    if not pc.isdigit() or len(pc) != 4:
+        raise ValueError("?pc= must be a 4-digit postcode")
+    meta_row = con.execute(
+        "SELECT * FROM abr_postcodes WHERE postcode=?", (pc,)).fetchone()
+    if meta_row is None:
+        raise ValueError(f"no layer data for postcode {pc}")
+    types = rows_to_dicts(con.execute(
+        """SELECT COALESCE(entity_type,'?') AS entity_type, COUNT(*) AS n
+           FROM abr_entities
+           WHERE status='ACT' AND gst_status='ACT' AND postcode=?
+             AND abn NOT IN (SELECT abn FROM businesses WHERE abn IS NOT NULL)
+           GROUP BY 1 ORDER BY n DESC""", (pc,)).fetchall())
+    sample = rows_to_dicts(con.execute(
+        """SELECT e.abn,
+                  COALESCE((SELECT n.name FROM abr_names n WHERE n.abn = e.abn
+                            ORDER BY n.rowid LIMIT 1), e.name) AS display_name,
+                  e.entity_type
+           FROM abr_entities e
+           WHERE e.status='ACT' AND e.gst_status='ACT' AND e.postcode=?
+             AND e.abn NOT IN (SELECT abn FROM businesses WHERE abn IS NOT NULL)
+             AND COALESCE((SELECT n.name FROM abr_names n WHERE n.abn = e.abn
+                           ORDER BY n.rowid LIMIT 1), e.name) IS NOT NULL
+           ORDER BY display_name LIMIT 120""", (pc,)).fetchall())
+    # drop junk names (mostly digits / too few letters to be a real name)
+    sample = [s for s in sample
+              if sum(c.isalpha() for c in s["display_name"]) >= 4][:80]
+    return {"postcode": dict(meta_row), "entity_types": types, "sample": sample}
+
+
+def api_search(con, params):
+    """Name search across the mapped businesses and the ABR spine."""
+    q = (params.get("q") or [""])[0].strip()
+    if len(q) < 2:
+        raise ValueError("?q= must be at least 2 characters")
+    like = f"%{q}%"
+    mapped = rows_to_dicts(con.execute(
+        """SELECT id, name, suburb, region, sector, digital_score, ladder_stage
+           FROM businesses WHERE name LIKE ?
+           ORDER BY CASE WHEN name LIKE ? THEN 0 ELSE 1 END, digital_score DESC
+           LIMIT 8""", (like, q + "%")).fetchall())
+    registered = rows_to_dicts(con.execute(
+        """SELECT e.abn,
+                  COALESCE((SELECT n.name FROM abr_names n
+                            WHERE n.abn = e.abn AND n.name LIKE ? LIMIT 1),
+                           e.name) AS name,
+                  e.postcode
+           FROM abr_entities e
+           WHERE e.status='ACT'
+             AND (e.name LIKE ? OR e.abn IN
+                  (SELECT abn FROM abr_names WHERE name LIKE ?))
+             AND e.abn NOT IN (SELECT abn FROM businesses WHERE abn IS NOT NULL)
+           LIMIT 5""", (like, like, like)).fetchall())
+    # only registered entries whose postcode is on the layer are jumpable
+    layer_pcs = {r["postcode"] for r in con.execute("SELECT postcode FROM abr_postcodes")}
+    for r in registered:
+        r["jumpable"] = r["postcode"] in layer_pcs
+    # category search: "plumber", "cafes" (singular tried too) — merges the
+    # map's categories with the name-inferred ABR categories
+    cat_q = q[:-1] if q.lower().endswith("s") and len(q) > 3 else q
+    cat_like = f"%{cat_q}%"
+    cats = {}
+    for r in con.execute(
+            """SELECT category, COUNT(*) AS n,
+                      SUM(CASE WHEN website IS NULL OR website='' THEN 1 ELSE 0 END) AS invisible
+               FROM businesses WHERE category LIKE ? OR sector LIKE ?
+               GROUP BY category ORDER BY n DESC LIMIT 5""", (cat_like, cat_like)):
+        cats[r["category"]] = {"category": r["category"], "n": r["n"],
+                               "invisible": r["invisible"], "reg_n": 0}
+    for r in con.execute(
+            """SELECT category, COUNT(*) AS n FROM abr_entities
+               WHERE status='ACT' AND gst_status='ACT' AND category LIKE ?
+                 AND abn NOT IN (SELECT abn FROM businesses WHERE abn IS NOT NULL)
+               GROUP BY category ORDER BY n DESC LIMIT 5""", (cat_like,)):
+        entry = cats.setdefault(r["category"], {"category": r["category"],
+                                                "n": 0, "invisible": 0, "reg_n": 0})
+        entry["reg_n"] = r["n"]
+    categories = sorted(cats.values(), key=lambda c: -(c["n"] + c["reg_n"]))[:5]
+    return {"mapped": mapped, "registered": registered, "categories": categories}
+
+
+def api_category(con, params):
+    name = (params.get("name") or [""])[0].strip()
+    if not name:
+        raise ValueError("missing ?name=")
+    rows = rows_to_dicts(con.execute(
+        "SELECT * FROM businesses WHERE category=? ORDER BY digital_score ASC",
+        (name,)).fetchall())
+    reg_filter = """status='ACT' AND gst_status='ACT' AND category=?
+                    AND abn NOT IN (SELECT abn FROM businesses WHERE abn IS NOT NULL)"""
+    reg_total = con.execute(
+        f"SELECT COUNT(*) FROM abr_entities WHERE {reg_filter}", (name,)).fetchone()[0]
+    if not rows and not reg_total:
+        raise ValueError(f"no businesses in category '{name}'")
+    # registered-side: postcode bubbles + a sample list
+    reg_pcs = rows_to_dicts(con.execute(
+        f"""SELECT e.postcode, COUNT(*) AS n, p.lat, p.lon, p.locality
+            FROM abr_entities e JOIN abr_postcodes p ON p.postcode = e.postcode
+            WHERE {reg_filter} GROUP BY e.postcode ORDER BY n DESC""",
+        (name,)).fetchall())
+    reg_sample = rows_to_dicts(con.execute(
+        f"""SELECT e.abn, e.postcode,
+                   COALESCE((SELECT n2.name FROM abr_names n2 WHERE n2.abn = e.abn
+                             ORDER BY n2.rowid LIMIT 1), e.name) AS name
+            FROM abr_entities e WHERE {reg_filter}
+            ORDER BY e.postcode LIMIT 30""", (name,)).fetchall())
+    markers = [{k: r[k] for k in ("id", "name", "sector", "lat", "lon",
+                                  "digital_score", "ladder_stage", "suburb")}
+               for r in rows]
+    listing = [{k: r[k] for k in ("id", "name", "suburb", "street",
+                                  "digital_score", "ladder_stage")}
+               for r in rows[:120]]
+    return {"lenses": aggregate_lenses(rows, f"Category: {name}"),
+            "markers": markers, "businesses": listing, "total": len(rows),
+            "registered": {"total": reg_total, "postcodes": reg_pcs,
+                           "sample": reg_sample}}
+
+
+ENTITY_TYPES = {
+    "IND": "Sole trader (individual)", "PRV": "Private company",
+    "PUB": "Public company", "PTR": "Partnership",
+    "TRT": "Trust", "DTT": "Discretionary trading trust",
+    "FUT": "Fixed unit trust", "DIT": "Discretionary investment trust",
+    "SGE": "State government entity", "LGE": "Local government entity",
+    "SUP": "Superannuation fund", "OIE": "Other incorporated entity",
+    "UIE": "Other unincorporated entity", "CCB": "Co-operative",
+}
+
+
+def _fmt_abr_date(raw):
+    s = str(raw or "")
+    return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 else None
+
+
+def api_abr_entity(con, params):
+    """Full public-record profile of a registered (unmapped) business."""
+    abn = (params.get("abn") or [""])[0].strip()
+    if not abn.isdigit() or len(abn) != 11:
+        raise ValueError("?abn= must be an 11-digit ABN")
+    row = con.execute("SELECT * FROM abr_entities WHERE abn=?", (abn,)).fetchone()
+    if row is None:
+        raise ValueError(f"ABN {abn} not in the Tasmanian extract")
+    ent = dict(row)
+    names = [r["name"] for r in con.execute(
+        "SELECT DISTINCT name FROM abr_names WHERE abn=? LIMIT 12", (abn,))]
+    ent["trading_names"] = names
+    ent["entity_type_label"] = ENTITY_TYPES.get(ent.get("entity_type"),
+                                                ent.get("entity_type") or "Unknown")
+    # the ABR's legal name IS the owner for sole traders; for companies the
+    # public extract does not include directors — never invent them
+    ent["owner_note"] = (
+        f"Registered owner (public record): {ent['name']}"
+        if ent.get("entity_type") == "IND" else
+        "Director/owner names are not published in the free ABR extract — "
+        "captured during field verification or from the business's website.")
+    ent["registered_since"] = _fmt_abr_date(ent.get("status_from"))
+    pc = con.execute("SELECT * FROM abr_postcodes WHERE postcode=?",
+                     (ent.get("postcode"),)).fetchone()
+    ent["locality"] = dict(pc) if pc else None
+    linked = con.execute("SELECT id, name FROM businesses WHERE abn=?", (abn,)).fetchone()
+    ent["mapped_business"] = dict(linked) if linked else None
+    # news mentions: is this business in the signal stream?
+    mentions = []
+    for n in [ent["name"]] + names[:3]:
+        if len(n) < 6:
+            continue
+        for r in con.execute(
+                "SELECT title, url FROM signals WHERE title LIKE ? LIMIT 3",
+                (f"%{n}%",)):
+            mentions.append(dict(r))
+    ent["news_mentions"] = mentions[:5]
+    return {"entity": ent}
+
+
+def api_startups(con, params):
+    """Newly registered, actively trading businesses — the startup radar."""
+    months = min(60, max(1, int((params.get("months") or ["18"])[0])))
+    cutoff = f"-{months} months"
+    recent = """FROM abr_entities e
+              WHERE e.status='ACT' AND e.status_from IS NOT NULL
+                AND date(substr(e.status_from,1,4) || '-' ||
+                         substr(e.status_from,5,2) || '-' ||
+                         substr(e.status_from,7,2)) >= date('now', ?)"""
+    total = con.execute(f"SELECT COUNT(*) {recent}", (cutoff,)).fetchone()[0]
+    # the radar shows only businesses that are trading for real (GST-active)
+    base = recent + " AND e.gst_status='ACT'"
+    trading = con.execute(f"SELECT COUNT(*) {base}", (cutoff,)).fetchone()[0]
+    by_cat = rows_to_dicts(con.execute(
+        f"""SELECT e.category, COUNT(*) AS n {base}
+            AND e.category IS NOT NULL GROUP BY e.category
+            ORDER BY n DESC LIMIT 10""", (cutoff,)).fetchall())
+    by_pc = rows_to_dicts(con.execute(
+        f"""SELECT e.postcode, COUNT(*) AS n, p.lat, p.lon, p.locality
+            {base.replace('FROM abr_entities e', 'FROM abr_entities e JOIN abr_postcodes p ON p.postcode = e.postcode')}
+            GROUP BY e.postcode ORDER BY n DESC""", (cutoff,)).fetchall())
+    newest = rows_to_dicts(con.execute(
+        f"""SELECT e.abn, e.postcode, e.category, e.entity_type, e.status_from,
+                   e.gst_status,
+                   COALESCE((SELECT n2.name FROM abr_names n2 WHERE n2.abn=e.abn
+                             ORDER BY n2.rowid LIMIT 1), e.name) AS name
+            {base} AND e.name IS NOT NULL
+            ORDER BY e.status_from DESC LIMIT 40""", (cutoff,)).fetchall())
+    for n in newest:
+        n["registered"] = _fmt_abr_date(n.pop("status_from"))
+    funding_news = rows_to_dicts(con.execute(
+        """SELECT title, url FROM signals
+           WHERE (title LIKE '%startup%' OR title LIKE '%start-up%'
+                  OR title LIKE '%seed funding%' OR title LIKE '%venture%'
+                  OR title LIKE '%accelerator%' OR title LIKE '%incubator%')
+           ORDER BY id DESC LIMIT 8""").fetchall())
+    return {"months": months, "total": total, "trading": trading,
+            "by_category": by_cat, "by_postcode": by_pc, "newest": newest,
+            "funding_news": funding_news}
+
+
+def api_tax_map(con, params):
+    """The highest-income entities (ATO transparency), placed on the map
+    via their ABR postcode where a name match exists."""
+    rows = rows_to_dicts(con.execute(
+        "SELECT * FROM tax_entities ORDER BY COALESCE(total_income,0) DESC").fetchall())
+    out = []
+    for t in rows:
+        hit = con.execute(
+            """SELECT e.postcode, p.lat, p.lon, p.locality
+               FROM abr_entities e JOIN abr_postcodes p ON p.postcode = e.postcode
+               WHERE UPPER(e.name) = UPPER(?) LIMIT 1""", (t["name"],)).fetchone()
+        if hit is None:
+            hit = con.execute(
+                """SELECT e.postcode, p.lat, p.lon, p.locality
+                   FROM abr_names n JOIN abr_entities e ON e.abn = n.abn
+                   JOIN abr_postcodes p ON p.postcode = e.postcode
+                   WHERE UPPER(n.name) = UPPER(?) LIMIT 1""", (t["name"],)).fetchone()
+        out.append({**t, **(dict(hit) if hit else {})})
+    return {"entities": out}
+
+
+def api_sector_list(con):
+    import sector_analysis
+    out = []
+    for key, c in sector_analysis.CLUSTERS.items():
+        marks = ",".join("?" * len(c["sectors"]))
+        n = con.execute(
+            f"SELECT COUNT(*) FROM businesses WHERE sector IN ({marks})",
+            c["sectors"]).fetchone()[0]
+        out.append({"key": key, "label": c["label"], "sectors": c["sectors"],
+                    "businesses": n})
+    out.sort(key=lambda x: -x["businesses"])
+    return {"clusters": out}
+
+
+def api_sector(con, params):
+    import sector_analysis
+    key = (params.get("cluster") or [""])[0].strip()
+    sector_analysis.seed_profiles(con)
+    return sector_analysis.build_sector_page(con, key)
+
+
+def api_sector_story(con, params):
+    import sector_analysis
+    import story
+    key = (params.get("cluster") or [""])[0].strip()
+    sector_analysis.seed_profiles(con)
+    page = sector_analysis.build_sector_page(con, key)
+    return {"cluster": page["cluster"], "story": story.build_story(page),
+            "sources": page["sources"]}
+
+
+_ECO_CACHE = {}
+
+
+def _eco_graph(con):
+    # graph build hits visitor_flow — cache within the process
+    if "g" not in _ECO_CACHE:
+        _ECO_CACHE["g"] = ecosystem.build(con)
+    return _ECO_CACHE["g"]
+
+
+def api_ecosystem(con):
+    g = _eco_graph(con)
+    return {"counts": g["counts"], "assumptions": g["assumptions"],
+            "nodes": g["nodes"], "edges": g["edges"],
+            "intelligence": ecosystem.intelligence(g),
+            "hidden_dependencies": ecosystem.hidden_dependencies(g),
+            "cascade_hobart_air": ecosystem.cascade_if_removed(g, "gw:HOBART")}
+
+
+def api_ecosystem_sim(con, params):
+    g = _eco_graph(con)
+    gw = (params.get("gateway") or ["gw:HOBART"])[0]
+    try:
+        pct = float((params.get("pct") or ["10"])[0])
+    except ValueError:
+        raise ValueError("pct must be a number")
+    action = (params.get("action") or ["sim"])[0]
+    if action == "cascade":
+        return ecosystem.cascade_if_removed(g, gw)
+    return ecosystem.simulate(g, gw, max(-100.0, min(500.0, pct)))
+
+
+def api_state_pulse(con):
+    import state_pulse
+    return {"flow": state_pulse.net_flow(con),
+            "share": state_pulse.visitor_share(con),
+            "gateways": state_pulse.gateways(con),
+            "reference": state_pulse.REFERENCE}
+
+
+def api_visitor_flow(con, params):
+    import visitor_flow
+    data = visitor_flow.compute(con)
+    region = (params.get("region") or [""])[0].strip()
+    if region:
+        data["businesses"] = visitor_flow.businesses_in_flow(con, region)
+        data["focus_region"] = region
+    return data
+
+
+def api_population(con, params):
+    """Every town with a known population + its map coordinates (from the
+    gazetteer), for the population map layer."""
+    from towns import TOWNS
+    coords = {t[0]: (t[2], t[3], t[1]) for t in TOWNS}
+    # inner-Hobart suburbs have their own boxes; place them roughly on the CBD
+    hobart_suburbs = {
+        "Hobart CBD": (-42.882, 147.331), "Battery Point / Salamanca": (-42.892, 147.332),
+        "North Hobart": (-42.866, 147.315), "West Hobart": (-42.880, 147.305),
+        "South Hobart": (-42.897, 147.305), "Sandy Bay": (-42.902, 147.335),
+    }
+    out = []
+    for r in con.execute(
+            "SELECT town, population FROM town_population ORDER BY population DESC"):
+        town, pop = r["town"], r["population"]
+        if town in coords:
+            lat, lon, region = coords[town]
+        elif town in hobart_suburbs:
+            lat, lon = hobart_suburbs[town]
+            region = "Greater Hobart"
+        else:
+            continue
+        out.append({"town": town, "population": pop,
+                    "lat": lat, "lon": lon, "region": region})
+    return {"towns": out}
+
+
+def api_field_tasks(con, params):
+    """Open verification tasks for the mobile field app, filterable by
+    suburb/town or free-text, sorted by priority."""
+    suburb = (params.get("suburb") or [""])[0].strip()
+    query = (params.get("q") or [""])[0].strip()
+    sql = """SELECT q.id AS task_id, q.reason, q.priority,
+                    b.id, b.name, b.category, b.sector, b.street, b.suburb,
+                    b.region, b.lat, b.lon, b.website, b.phone, b.email,
+                    b.opening_hours, b.digital_score, b.ladder_stage
+             FROM verification_queue q JOIN businesses b ON b.id = q.business_id
+             WHERE q.status='open'"""
+    args = []
+    if suburb:
+        sql += " AND b.suburb=?"
+        args.append(suburb)
+    if query:
+        sql += " AND b.name LIKE ?"
+        args.append(f"%{query}%")
+    sql += " ORDER BY q.priority DESC LIMIT 50"
+    tasks = rows_to_dicts(con.execute(sql, args).fetchall())
+    suburbs = [r["suburb"] for r in con.execute(
+        """SELECT b.suburb, COUNT(*) AS n FROM verification_queue q
+           JOIN businesses b ON b.id = q.business_id WHERE q.status='open'
+           GROUP BY b.suburb ORDER BY n DESC""")]
+    done_today = con.execute(
+        "SELECT COUNT(*) FROM verification_queue WHERE status='done' "
+        "AND date(closed_at) = date('now','localtime')").fetchone()[0]
+    open_total = con.execute(
+        "SELECT COUNT(*) FROM verification_queue WHERE status='open'").fetchone()[0]
+    return {"tasks": tasks, "suburbs": suburbs,
+            "done_today": done_today, "open_total": open_total}
+
+
+def post_crm(con, body):
+    """Set a business's pipeline stage (owner tool; key-gated like all writes)."""
+    crm.set_stage(
+        con,
+        business_id=int(body.get("business_id") or 0),
+        stage=str(body.get("stage") or ""),
+        note=body.get("note"),
+        next_action=body.get("next_action"),
+        next_date=body.get("next_date"),
+    )
+    return {"saved": True, "status": crm.status_for(con, int(body["business_id"]))}
+
+
+def post_field_observe(con, body):
+    """Tas Darshan: one street-level observation from a field walk.
+    Same key gate as every field write (enforced in do_POST)."""
+    import observations
+    try:
+        observations.save(
+            con,
+            town=body.get("town"),
+            kind=body.get("kind"),
+            value=body.get("value"),
+            note=body.get("note"),
+            business_id=(int(body["business_id"])
+                         if body.get("business_id") else None),
+            observer=body.get("observer") or "field-app",
+        )
+    except ValueError as exc:
+        raise ValueError(str(exc))
+    deltas = observations.deltas(con, (body.get("town") or "").strip())
+    return {"saved": True, "town_deltas": deltas}
+
+
+def post_field_update(con, body):
+    """One field visit: optionally correct details, then mark verified.
+    Verifier updates apply directly (trusted), with provenance."""
+    biz_id = int(body.get("business_id") or 0)
+    if con.execute("SELECT id FROM businesses WHERE id=?", (biz_id,)).fetchone() is None:
+        raise ValueError(f"business {biz_id} not found")
+    raw = body.get("changes") or {}
+    changes = {k: (str(v).strip() or None) for k, v in raw.items()
+               if k in CLAIMABLE_FIELDS}
+    if changes:
+        sets = ", ".join(f"{k}=?" for k in changes)
+        con.execute(f"UPDATE businesses SET {sets} WHERE id=?",
+                    (*changes.values(), biz_id))
+        con.execute(
+            "INSERT INTO provenance (business_id, source, method, detail) VALUES (?,?,?,?)",
+            (biz_id, "field_verify", "details corrected on site",
+             json.dumps({k: v for k, v in changes.items()})))
+        from engine import score_business
+        biz = dict(con.execute("SELECT * FROM businesses WHERE id=?", (biz_id,)).fetchone())
+        score, stage, opps = score_business(biz)
+        con.execute(
+            "UPDATE businesses SET digital_score=?, ladder_stage=?, opportunities=? WHERE id=?",
+            (score, stage, json.dumps(opps), biz_id))
+    outcome = str(body.get("outcome") or "confirmed on site")[:200]
+    con.execute(
+        "UPDATE businesses SET verified_at=datetime('now','localtime') WHERE id=?",
+        (biz_id,))
+    con.execute(
+        "UPDATE verification_queue SET status='done', outcome=?, "
+        "closed_at=datetime('now','localtime') WHERE business_id=? AND status='open'",
+        (outcome, biz_id))
+    con.execute(
+        "INSERT INTO provenance (business_id, source, method, detail) VALUES (?,?,?,?)",
+        (biz_id, "field_verify", "field visit", outcome))
+    domesday.apply_scores(con)
+    con.commit()
+    return {"verified": biz_id, "outcome": outcome}
+
+
+def api_council(con, params):
+    metrics = domesday.quality_metrics(con)
+    regions = rows_to_dicts(con.execute(
+        """SELECT COALESCE(region,'Unassigned') AS region, COUNT(*) AS businesses,
+                  ROUND(AVG(digital_score)) AS avg_presence,
+                  ROUND(AVG(freshness_score)) AS avg_freshness,
+                  ROUND(AVG(opportunity_score)) AS avg_opportunity,
+                  SUM(CASE WHEN website IS NULL OR website='' THEN 1 ELSE 0 END) AS invisible
+           FROM businesses GROUP BY 1 ORDER BY businesses DESC""").fetchall())
+    queue = rows_to_dicts(con.execute(
+        """SELECT q.id, q.business_id, q.reason, q.priority, b.name, b.suburb
+           FROM verification_queue q JOIN businesses b ON b.id = q.business_id
+           WHERE q.status='open' ORDER BY q.priority DESC LIMIT 15""").fetchall())
+    claims = rows_to_dicts(con.execute(
+        """SELECT p.id, p.business_id, p.changes, p.submitted_by, p.created_at, b.name
+           FROM pending_changes p JOIN businesses b ON b.id = p.business_id
+           WHERE p.status='pending' ORDER BY p.id DESC LIMIT 15""").fetchall())
+    for c in claims:
+        try:
+            c["changes"] = json.loads(c["changes"])
+        except (TypeError, json.JSONDecodeError):
+            c["changes"] = {}
+    return {"metrics": metrics, "regions": regions, "queue": queue, "claims": claims}
+
+
+CLAIMABLE_FIELDS = {"website", "phone", "email", "opening_hours"}
+
+
+def post_verify(con, body):
+    biz_id = int(body.get("business_id") or 0)
+    row = con.execute("SELECT id FROM businesses WHERE id=?", (biz_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"business {biz_id} not found")
+    outcome = str(body.get("outcome") or "confirmed")[:200]
+    con.execute(
+        "UPDATE businesses SET verified_at=datetime('now','localtime') WHERE id=?",
+        (biz_id,))
+    con.execute(
+        "UPDATE verification_queue SET status='done', outcome=?, "
+        "closed_at=datetime('now','localtime') WHERE business_id=? AND status='open'",
+        (outcome, biz_id))
+    con.execute(
+        "INSERT INTO provenance (business_id, source, method, detail) VALUES (?,?,?,?)",
+        (biz_id, "field_verify", "record verified", outcome))
+    domesday.apply_scores(con)
+    con.commit()
+    return {"verified": biz_id}
+
+
+def post_claim(con, body):
+    biz_id = int(body.get("business_id") or 0)
+    if con.execute("SELECT id FROM businesses WHERE id=?", (biz_id,)).fetchone() is None:
+        raise ValueError(f"business {biz_id} not found")
+    raw = body.get("changes") or {}
+    changes = {k: str(v)[:300] for k, v in raw.items()
+               if k in CLAIMABLE_FIELDS and str(v).strip()}
+    if not changes:
+        raise ValueError(f"no valid fields; claimable: {sorted(CLAIMABLE_FIELDS)}")
+    con.execute(
+        "INSERT INTO pending_changes (business_id, changes, submitted_by) VALUES (?,?,?)",
+        (biz_id, json.dumps(changes), str(body.get("submitted_by") or "anonymous")[:100]))
+    con.commit()
+    return {"submitted": True, "fields": sorted(changes)}
+
+
+def post_review(con, body):
+    claim_id = int(body.get("id") or 0)
+    row = con.execute(
+        "SELECT * FROM pending_changes WHERE id=? AND status='pending'",
+        (claim_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"pending claim {claim_id} not found")
+    approve = bool(body.get("approve"))
+    if approve:
+        changes = json.loads(row["changes"])
+        sets = ", ".join(f"{k}=?" for k in changes)
+        con.execute(
+            f"UPDATE businesses SET {sets}, verified_at=datetime('now','localtime') WHERE id=?",
+            (*changes.values(), row["business_id"]))
+        con.execute(
+            "INSERT INTO provenance (business_id, source, method, detail) VALUES (?,?,?,?)",
+            (row["business_id"], "self_claim", "owner update approved",
+             json.dumps(changes)))
+        from engine import score_business
+        biz = dict(con.execute("SELECT * FROM businesses WHERE id=?",
+                               (row["business_id"],)).fetchone())
+        score, stage, opps = score_business(biz)
+        con.execute(
+            "UPDATE businesses SET digital_score=?, ladder_stage=?, opportunities=? WHERE id=?",
+            (score, stage, json.dumps(opps), row["business_id"]))
+        domesday.apply_scores(con)
+    con.execute(
+        "UPDATE pending_changes SET status=?, reviewed_at=datetime('now','localtime') WHERE id=?",
+        ("approved" if approve else "rejected", claim_id))
+    con.commit()
+    return {"id": claim_id, "status": "approved" if approve else "rejected"}
+
+
+ROUTES = {
+    "/api/island": api_island,
+    "/api/region": api_region,
+    "/api/oracle": api_oracle,
+    "/api/council": api_council,
+    "/api/abr_layer": api_abr_layer,
+    "/api/abr_postcode": api_abr_postcode,
+    "/api/field_tasks": api_field_tasks,
+    "/api/search": api_search,
+    "/api/category": api_category,
+    "/api/abr_entity": api_abr_entity,
+    "/api/startups": api_startups,
+    "/api/tax_map": api_tax_map,
+    "/api/people_flow": lambda con, params: {"airports": people_flow.summary(con)},
+    "/api/population": lambda con, params: api_population(con, params),
+    "/api/visitor_flow": lambda con, params: api_visitor_flow(con, params),
+    "/api/state_pulse": lambda con, params: api_state_pulse(con),
+    "/api/ecosystem": lambda con, params: api_ecosystem(con),
+    "/api/ecosystem_sim": lambda con, params: api_ecosystem_sim(con, params),
+    "/api/ecosystem_coverage": lambda con, params: ecosystem_questions.matrix(),
+    "/api/sector_list": lambda con, params: api_sector_list(con),
+    "/api/sector": lambda con, params: api_sector(con, params),
+    "/api/sector_story": lambda con, params: api_sector_story(con, params),
+    "/api/suburb": api_suburb,
+    "/api/street": api_street,
+    "/api/business": api_business,
+    "/api/markers": api_markers,
+    "/api/patterns": api_patterns,
+    "/api/federal": lambda con, params: federal_group.build_report(con),
+    "/api/federal_analysis": lambda con, params: federal_analysis.build_company_page(con),
+    "/api/premium_index": lambda con, params: premium_index.report(con),
+    "/api/churn": lambda con, params: sector_churn.build(con),
+    "/api/ladder": lambda con, params: value_ladder.build(con),
+    "/api/pipeline": lambda con, params: crm.pipeline(con),
+    "/api/walk_route": lambda con, params: walk_routes.walk_route(
+        con, (params.get("suburb") or [""])[0].strip(),
+        min(60, int((params.get("limit") or ["40"])[0]))),
+    "/api/demand_rings": lambda con, params: demand_rings.build(con),
+    "/api/supply_pipeline": lambda con, params: supply_watch.report(con),
+    "/api/segments": lambda con, params: tasmania_segments.report(con),
+}
+
+
+POST_ROUTES = {
+    "/api/verify": post_verify,
+    "/api/claim": post_claim,
+    "/api/claim/review": post_review,
+    "/api/field_update": post_field_update,
+    "/api/field_observe": post_field_observe,
+    "/api/crm": post_crm,
+}
+
+# brute-force lockout for the field key: a 6-digit PIN must not be guessable
+# by hammering the endpoint. Per-IP failure tracking, in memory.
+import threading
+import time as _time
+_KEY_FAILS = {}
+_KEY_LOCK = threading.Lock()
+KEY_MAX_FAILS = 8
+KEY_LOCKOUT_SECONDS = 900
+
+
+def key_attempt_allowed(ip):
+    with _KEY_LOCK:
+        fails, until = _KEY_FAILS.get(ip, (0, 0))
+        if fails >= KEY_MAX_FAILS and _time.time() < until:
+            return False
+        if _time.time() >= until and fails >= KEY_MAX_FAILS:
+            _KEY_FAILS.pop(ip, None)  # lockout expired
+        return True
+
+
+def key_attempt_failed(ip):
+    with _KEY_LOCK:
+        fails, _ = _KEY_FAILS.get(ip, (0, 0))
+        _KEY_FAILS[ip] = (fails + 1, _time.time() + KEY_LOCKOUT_SECONDS)
+
+
+def key_attempt_ok(ip):
+    with _KEY_LOCK:
+        _KEY_FAILS.pop(ip, None)
+
+CSV_COLUMNS = ["id", "entity_id", "abn", "name", "category", "sector", "street",
+               "suburb", "region", "lat", "lon", "website", "phone", "email",
+               "opening_hours", "digital_score", "opportunity_score",
+               "freshness_score", "ladder_stage", "score_version",
+               "verified_at", "updated_at"]
+
+
+def export_csv(con):
+    import csv
+    from io import StringIO
+    buf = StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(CSV_COLUMNS)
+    for row in con.execute(f"SELECT {', '.join(CSV_COLUMNS)} FROM businesses"):
+        writer.writerow([row[c] for c in CSV_COLUMNS])
+    return buf.getvalue().encode("utf-8")
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(STATIC), **kwargs)
+
+    def log_message(self, fmt, *args):
+        pass  # keep the console quiet
+
+    def end_headers(self):
+        # browsers must revalidate app files on every load, or users keep
+        # running stale JS after an update (304s keep it cheap)
+        self.send_header("Cache-Control", "no-cache, must-revalidate")
+        super().end_headers()
+
+    def _client_ip(self):
+        """Real client IP: tunneled requests arrive from loopback but carry
+        the visitor's IP in proxy headers."""
+        return (self.headers.get("CF-Connecting-IP")
+                or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+                or self.client_address[0])
+
+    def _is_local(self):
+        """Local = physically this machine. A request that came through the
+        Cloudflare tunnel (proxy headers present) is NEVER local, even though
+        the socket peer is loopback — otherwise internet visitors would
+        inherit local trust."""
+        if self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For"):
+            return False
+        return self.client_address[0] in LOOPBACK
+
+    def do_POST(self):
+        handler = POST_ROUTES.get(urlparse(self.path).path)
+        if handler is None:
+            return self._send_json(envelope(error="unknown endpoint"), 404)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("body must be a JSON object")
+        except (ValueError, json.JSONDecodeError) as exc:
+            return self._send_json(envelope(error=f"bad request body: {exc}"), 400)
+        try:
+            con = connect()
+        except sqlite3.Error as exc:
+            return self._send_json(envelope(error=f"database error: {exc}"), 500)
+        if not self._is_local():
+            # remote devices must present the field key to write
+            ip = self._client_ip()
+            if not key_attempt_allowed(ip):
+                con.close()
+                return self._send_json(
+                    envelope(error="too many failed key attempts — locked out"), 429)
+            supplied = self.headers.get("X-Field-Key", "")
+            import hmac
+            if not hmac.compare_digest(supplied, get_field_key(con)):
+                key_attempt_failed(ip)
+                con.close()
+                return self._send_json(
+                    envelope(error="field key required (401)"), 401)
+            key_attempt_ok(ip)
+        try:
+            self._send_json(envelope(data=handler(con, body)))
+        except ValueError as exc:
+            self._send_json(envelope(error=str(exc)), 400)
+        except sqlite3.Error as exc:
+            self._send_json(envelope(error=f"database error: {exc}"), 500)
+        finally:
+            con.close()
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/fieldkey":
+            # the key is only revealed on the machine itself
+            if not self._is_local():
+                return self._send_json(envelope(error="local only"), 403)
+            con = connect()
+            try:
+                key = get_field_key(con)
+            finally:
+                con.close()
+            return self._send_json(envelope(data={"key": key}))
+        if parsed.path == "/audit":
+            params = parse_qs(parsed.query)
+            try:
+                biz_id = int((params.get("biz") or ["0"])[0])
+                con = connect()
+                import audit
+                page = audit.render(con, biz_id)
+                con.close()
+            except ValueError as exc:
+                return self._send_json(envelope(error=str(exc)), 400)
+            except sqlite3.Error as exc:
+                return self._send_json(envelope(error=f"database error: {exc}"), 500)
+            payload = page.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if parsed.path == "/report":
+            params = parse_qs(parsed.query)
+            rtype = (params.get("type") or ["town"])[0]
+            name = (params.get("name") or [""])[0].strip()
+            try:
+                con = connect()
+                import report
+                page = (report.sector_report(con, name) if rtype == "sector"
+                        else report.town_report(con, name))
+                con.close()
+            except ValueError as exc:
+                return self._send_json(envelope(error=str(exc)), 400)
+            except sqlite3.Error as exc:
+                return self._send_json(envelope(error=f"database error: {exc}"), 500)
+            payload = page.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if parsed.path == "/api/export/businesses.csv":
+            try:
+                con = connect()
+                payload = export_csv(con)
+                con.close()
+            except sqlite3.Error as exc:
+                return self._send_json(envelope(error=f"database error: {exc}"), 500)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition",
+                             "attachment; filename=tasmap_businesses.csv")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        handler = ROUTES.get(parsed.path)
+        if handler is None:
+            return super().do_GET()
+        try:
+            con = connect()
+        except sqlite3.Error as exc:
+            return self._send_json(envelope(error=f"database error: {exc}"), 500)
+        try:
+            data = handler(con, parse_qs(parsed.query))
+            self._send_json(envelope(data=data))
+        except ValueError as exc:
+            self._send_json(envelope(error=str(exc)), 400)
+        except RuntimeError as exc:
+            # internal self-check failures (e.g. the story digit guard) —
+            # a server defect, not a client error
+            self._send_json(envelope(error=f"internal error: {exc}"), 500)
+        except sqlite3.Error as exc:
+            self._send_json(envelope(error=f"database error: {exc}"), 500)
+        finally:
+            con.close()
+
+    def _send_json(self, payload, status=200):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def lan_ip():
+    """Best-effort LAN address for the phone URL."""
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return "<your-LAN-IP>"
+
+
+def main():
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"TasMap running at http://localhost:{PORT}")
+    print(f"Field app (phone, same Wi-Fi): http://{lan_ip()}:{PORT}/field.html")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

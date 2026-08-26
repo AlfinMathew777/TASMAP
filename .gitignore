@@ -1,0 +1,26 @@
+# --- Data & secrets (regenerable; DB holds the field_key PIN) ---
+tasmap.db
+tasmap.db-wal
+tasmap.db-shm
+*.db
+*.bak
+*.bak_*
+backups/
+
+# --- Large regenerable caches (each module re-fetches from source) ---
+abr_cache/
+.cache_*
+tunnel_url.txt
+
+# --- Python / Node / OS ---
+__pycache__/
+*.pyc
+node_modules/
+deck/
+logs/
+.DS_Store
+Thumbs.db
+
+# The self-download zip (a full copy of this repo) and generated deck
+static/TasMap_Full_System.zip
+TasMap_Full_System.zip

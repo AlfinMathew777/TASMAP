@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0c1418">
+<title>TasMap Field</title>
+<style>
+:root {
+  --bg: #0c1418; --card: #16252d; --line: #24363f; --ink: #e8f0ee;
+  --dim: #93a8a4; --moss: #7fb069; --amber: #f4a259; --red: #e4572e;
+  --sea: #3d8ea9;
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+body { background: var(--bg); color: var(--ink);
+  font-family: "Segoe UI", system-ui, sans-serif; padding-bottom: 90px; }
+header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+  padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+header h1 { font-family: Cambria, Georgia, serif; font-size: 20px; letter-spacing: 1px; }
+header h1 span { color: var(--moss); }
+.progress { font-size: 12px; color: var(--dim); margin-top: 2px; }
+.filters { display: flex; gap: 8px; padding: 10px 16px; }
+.filters select, .filters input {
+  flex: 1; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 10px; padding: 12px; font-size: 15px; min-width: 0;
+}
+.task { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  margin: 10px 16px; padding: 14px 16px; }
+.task .name { font-size: 17px; font-weight: 600; }
+.task .meta { font-size: 12.5px; color: var(--dim); margin-top: 3px; }
+.task .why { font-size: 12px; color: var(--amber); margin-top: 5px; }
+.badge { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 1px;
+  padding: 2px 8px; border-radius: 10px; margin-left: 6px; vertical-align: 2px; }
+.b-TEACH { background: var(--red); color: #fff; }
+.b-BUILD { background: var(--amber); color: #332; }
+.b-GROW { background: var(--moss); color: #142; }
+/* detail sheet */
+#sheet { position: fixed; inset: 0; background: var(--bg); z-index: 10;
+  overflow-y: auto; display: none; padding: 16px; }
+#sheet.open { display: block; }
+#sheet .back { color: var(--sea); font-size: 15px; padding: 8px 0; display: inline-block; }
+#sheet h2 { font-family: Cambria, Georgia, serif; font-size: 24px; margin: 4px 0 2px; }
+#sheet .sub { color: var(--dim); font-size: 13px; margin-bottom: 14px; }
+label { display: block; font-size: 12px; color: var(--dim); margin: 12px 0 4px;
+  text-transform: uppercase; letter-spacing: 1px; }
+input.f { width: 100%; background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px; padding: 13px; font-size: 16px; }
+input.f:focus { outline: none; border-color: var(--moss); }
+.btnrow { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--bg) 30%);
+  padding: 18px 0 8px; display: flex; flex-direction: column; gap: 10px; }
+button.big { width: 100%; padding: 16px; font-size: 16px; font-weight: 700;
+  border: none; border-radius: 14px; cursor: pointer; }
+.b-confirm { background: var(--moss); color: #142; }
+.b-save { background: var(--sea); color: #fff; }
+.b-closed { background: none; border: 1px solid var(--red) !important; color: var(--red); }
+.mapslink { color: var(--sea); font-size: 14px; }
+.toast { position: fixed; left: 16px; right: 16px; bottom: 20px; z-index: 20;
+  background: var(--moss); color: #142; font-weight: 600; padding: 14px;
+  border-radius: 12px; text-align: center; display: none; }
+.empty { text-align: center; color: var(--dim); padding: 50px 30px; font-size: 14px; }
+/* key gate */
+#gate { position: fixed; inset: 0; background: var(--bg); z-index: 30;
+  display: none; flex-direction: column; justify-content: center; padding: 32px; }
+#gate.open { display: flex; }
+#gate h2 { font-family: Cambria, Georgia, serif; margin-bottom: 8px; }
+#gate p { color: var(--dim); font-size: 13px; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TAS<span>MAP</span> · field verification</h1>
+  <div class="progress" id="progress">loading…</div>
+</header>
+<div class="filters">
+  <select id="suburb" onchange="loadTasks()"><option value="">All towns</option></select>
+  <input id="q" placeholder="search name…" oninput="debounceLoad()">
+</div>
+<div id="obscard" style="margin:10px 16px; display:none">
+  <div style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px">
+    <div style="font-size:13px; font-weight:700; letter-spacing:1px; margin-bottom:2px">
+      TOWN OBSERVATIONS <span id="obs-town-label" style="color:var(--moss)"></span></div>
+    <div style="font-size:11px; color:var(--dim); margin-bottom:10px">
+      One snapshot per walk — the change between visits is the intelligence.</div>
+    <div id="obs-rows"></div>
+    <div id="obs-msg" style="font-size:12px; color:var(--moss); margin-top:6px"></div>
+    <div id="obs-deltas" style="font-size:11.5px; color:var(--dim); margin-top:6px"></div>
+  </div>
+</div>
+<div id="list"></div>
+
+<div id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<div id="gate">
+  <h2>Verifier key</h2>
+  <p>Enter the 6-digit field key (shown on the TasMap machine — ask the office).</p>
+  <input class="f" id="keyinput" inputmode="numeric" placeholder="000000">
+  <div style="height:12px"></div>
+  <button class="big b-confirm" onclick="saveKey()">Unlock</button>
+</div>
+
+<script src="field.js"></script>
+</body>
+</html>

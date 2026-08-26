@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TasMap Scoring Methodology — v2.1.0</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: block; overflow: auto; padding: 40px 24px; }
+  article { max-width: 720px; margin: 0 auto; line-height: 1.65; }
+  article h1 { font-family: var(--serif); font-size: 32px; margin-bottom: 4px; }
+  article .vtag { color: var(--amber); font-family: var(--serif); margin-bottom: 24px; }
+  article h2 { font-family: var(--serif); font-size: 21px; margin: 28px 0 10px; color: var(--moss); }
+  article p, article li, article td, article th { font-size: 14.5px; color: var(--ink); }
+  article table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  article th, article td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; }
+  article th { color: var(--ink-dim); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  article code { background: var(--bg-card); padding: 2px 6px; border-radius: 4px; font-size: 13px; }
+  article ul { margin-left: 20px; }
+  .backlink { color: var(--sea); text-decoration: none; }
+</style>
+</head>
+<body>
+<article>
+  <a class="backlink" href="/">← back to the map</a>
+  <h1>TasMap Scoring Methodology</h1>
+  <div class="vtag">Version 2.1.0 · public and versioned — every score is reproducible from its stored inputs</div>
+
+  <p>TasMap publishes its full scoring method so that councils, businesses and
+  media can cite the scores knowing exactly how they are produced. Scores are
+  deterministic: the same inputs always produce the same score, every score is
+  stamped with the methodology version that produced it, and the inputs are
+  stored alongside the result.</p>
+
+  <h2>1. Digital Presence Score (0–100)</h2>
+  <p>Measures whether a customer searching online can find, contact, and trust
+  the business. Weights reflect what customers need first:</p>
+  <table>
+    <tr><th>Signal</th><th>Weight</th></tr>
+    <tr><td>Website exists</td><td>40</td></tr>
+    <tr><td>Phone number published</td><td>25</td></tr>
+    <tr><td>Opening hours published</td><td>20</td></tr>
+    <tr><td>Email contact published</td><td>15</td></tr>
+  </table>
+  <p>Ladder stages: <code>TEACH</code> &lt; 30 · <code>BUILD</code> 30–74 ·
+  <code>GROW</code> ≥ 75.</p>
+
+  <h2>2. Opportunity Score (0–100)</h2>
+  <p>The size of the addressable gap for one business:
+  <code>0.6 × (100 − presence) + 0.4 × max(0, peer_average − presence)</code>,
+  where <em>peer_average</em> is the mean presence score of businesses in the
+  same sector and region. A high score means the business is far below both
+  what is possible and what its direct peers already achieve.</p>
+
+  <h2>3. Freshness / Confidence Score (0–100)</h2>
+  <p>Trust decays without re-verification. The service-level target is a
+  <strong>183-day (6-month) re-verification cadence</strong> — the benchmark
+  set by the best field-verified systems worldwide.</p>
+  <ul>
+    <li>Field verification (a human confirmed the record):
+      <code>100 × (1 − days_since / 183)</code>, floor 0.</li>
+    <li>Source refresh only (automated re-ingest): counted at 60% strength.</li>
+    <li>The higher of the two applies. Records under 40 enter the
+      verification queue automatically, prioritised by Opportunity Score.</li>
+  </ul>
+
+  <h2>4. Identity and provenance</h2>
+  <ul>
+    <li>Every record carries a persistent <strong>entity ID</strong>
+      (<code>name-hash @ ~500 m grid cell</code>) that survives re-ingests.</li>
+    <li>Where an unambiguous match exists, records link to their
+      <strong>ABN</strong> in the Australian Business Register — the national
+      identity spine. Ambiguous names are left unlinked, never guessed.</li>
+    <li>Every change to a canonical record is logged with source, method and
+      timestamp. Owner-submitted updates only take effect after human review.</li>
+  </ul>
+
+  <h2>4b. ABN matching tiers</h2>
+  <p>Linking a mapped shopfront to its ABN uses a tiered matcher. Every link
+  records which tier made it, and every tier requires a <em>locally unique</em>
+  winner — ambiguity means no link, never a guess. Candidates are constrained
+  to the business's three nearest postcodes.</p>
+  <table>
+    <tr><th>Tier</th><th>Rule</th></tr>
+    <tr><td><code>exact_global</code></td><td>Normalised name is unique across all of Tasmania.</td></tr>
+    <tr><td><code>exact_local</code></td><td>Name ambiguous statewide, unique within nearby postcodes.</td></tr>
+    <tr><td><code>stripped</code></td><td>Match after removing legal boilerplate (PTY LTD, Trustee for…).</td></tr>
+    <tr><td><code>contains</code></td><td>One name contains the other with directional length guards
+      (registered-name-inside-map-name ≥ 45%, map-name-inside-registered ≥ 65%).</td></tr>
+    <tr><td><code>fuzzy</code></td><td>String similarity ≥ 0.90 with a clear margin over the runner-up.</td></tr>
+  </table>
+  <p>Safeguards: chain brands (3+ outlets) are never loosely matched — their
+  ABNs are usually registered interstate, so any local candidate is likely a
+  name-squatter; government-body registrations only match exactly.</p>
+
+  <h2>5. Data sources</h2>
+  <ul>
+    <li>OpenStreetMap (statewide business locations and attributes)</li>
+    <li>Australian Business Register — ABN Bulk Extract (identity spine)</li>
+    <li>ATO Corporate Tax Transparency (large-entity tax, as published)</li>
+    <li>Public news feeds and data.gov.au grant datasets (signals layer)</li>
+    <li>Each business's <em>own website</em> — schema.org markup, published
+      contact details, and ABNs shown in footers (robots.txt honoured;
+      one page per site). Values that conflict with existing data are queued
+      for human review, never auto-applied. No third-party platforms
+      (Google Maps etc.) are scraped — their terms prohibit it, and this
+      system's value rests on verified, lawful data.</li>
+  </ul>
+
+  <h2>6. Versioning</h2>
+  <p>Any change to weights, formulas or thresholds increments the version and
+  is noted here. Scores produced under older versions remain queryable with
+  the version that produced them.</p>
+  <table>
+    <tr><th>Version</th><th>Change</th></tr>
+    <tr><td>1.0.0</td><td>Digital Presence Score + ladder stages.</td></tr>
+    <tr><td>2.0.0</td><td>Added Opportunity and Freshness scores, entity IDs,
+      ABR linkage, provenance logging, verification SLA.</td></tr>
+    <tr><td>2.1.0</td><td>Opening-hours points are now awarded when hours are
+      findable on the business's own listing OR verified as listed on Google
+      (operator-transcribed, dated). A customer can find them either way.</td></tr>
+  </table>
+</article>
+</body>
+</html>
