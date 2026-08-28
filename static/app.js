@@ -1501,6 +1501,21 @@ async function showEcosystem() {
   }).join("");
   const gwOpts = d.nodes.filter((n) => n.type === "gateway").map((n) =>
     `<option value="${n.id}">${n.label}</option>`).join("");
+  let ans = null;
+  try { ans = await api("/api/ecosystem_answers"); } catch (_) {}
+  const ansHtml = ans ? `
+    <div class="lens"><h3><span class="n">✓</span>Answered now — capture gaps (traffic in, spend leaking)</h3>
+      <p class="dim" style="font-size:11px;margin-bottom:6px">Q158-160, 249, 636-641, 748 · attraction demand present, businesses invisible</p>
+      ${ans.capture_gaps.towns.slice(0, 6).map((t) =>
+        `<div class="kv"><span>${t.town} <small style="color:var(--ink-dim)">${t.attractions} attractions</small></span><b>${t.invisible_pct}% invisible</b></div>`).join("")}</div>
+    <div class="lens"><h3><span class="n">✓</span>Attractions but no beds to capture the night</h3>
+      <p class="dim" style="font-size:11px;margin-bottom:6px">Q33-35, 648-650 · demand driver present, overnight capacity thin</p>
+      ${ans.accommodation_balance.high_demand_low_capacity.slice(0, 6).map((t) =>
+        `<div class="kv"><span>${t.town}</span><b>${t.beds_businesses} beds</b></div>`).join("") || '<p class="dim">none</p>'}</div>
+    <div class="lens"><h3><span class="n">✓</span>Invisible businesses in strong visitor flow</h3>
+      <p class="dim" style="font-size:11px;margin-bottom:6px">Q277-278, 640, 744-745 · the highest-value fix list</p>
+      ${ans.invisible_in_flow.businesses.slice(0, 8).map((b) =>
+        `<div class="rowlink" style="cursor:default"><span>${b.name}</span><span class="meta">${b.suburb} · ${b.digital_score}/100</span></div>`).join("")}</div>` : "";
   $("panel-body").innerHTML = `
     <h2 class="scope">The Ecosystem Graph</h2>
     <div class="scope-sub">${d.counts.nodes} nodes · ${d.counts.edges} typed edges
@@ -1527,6 +1542,7 @@ async function showEcosystem() {
       <div class="kv"><span>Towns downstream</span><b>${casc.towns_downstream}</b></div>${cascRows}</div>
     <div class="lens"><h3><span class="n">◈</span>Hidden dependencies (Section 35)</h3>
       <p class="dim" style="font-size:12px;margin-bottom:6px">Towns that quietly share one gateway — co-exposed to a single shock, invisible to each business.</p>${hidden}</div>
+    ${ansHtml}
     <div class="lens"><h3><span class="n">▤</span>All 40 sections · 760 questions — honest coverage</h3>${covRows}</div>`;
 }
 

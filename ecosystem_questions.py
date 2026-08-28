@@ -14,9 +14,9 @@ SECTIONS = [
      "Node/edge taxonomy built in ecosystem.py: gateways, regions, towns, "
      "segments; essential vs removable nodes via cascade analysis."),
     ("2. Accommodation ecosystem", 21, 45, "partial",
-     "Counts & geography of accommodation from the map (hotel/motel/hostel/"
-     "B&B/park); high-demand-low-capacity towns from visitor-flow. Room/bed "
-     "counts, occupancy, price need STR/AirDNA."),
+     "LIVE: accommodation counts/geography + attractions-but-no-beds towns "
+     "(ecosystem_answers.accommodation_balance). Room/bed counts, occupancy, "
+     "price still need STR/AirDNA."),
     ("3. Hotel competition & chain effects", 46, 68, "partial",
      "COMPETES_WITH / SUBSTITUTES_FOR edges by sector+town; brand chains from "
      "Overture. Rate-response dynamics need PMS/rate data."),
@@ -41,14 +41,16 @@ SECTIONS = [
      "Ferry gateway modelled to the North West; vehicle mix and dispersal "
      "need TT-Line vehicle data."),
     ("11. Attractions & destinations", 203, 220, "partial",
-     "Attraction nodes/counts per town; which businesses benefit from an "
-     "attraction is answerable structurally, magnitude needs visitation data."),
+     "LIVE: attraction clusters + which co-located businesses benefit + weak-"
+     "capture flags (ecosystem_answers.attraction_beneficiaries). Visitation "
+     "magnitude per attraction needs a ticketing/mobility feed."),
     ("12. Restaurants, food & beverage", 221, 244, "partial",
      "Food-node counts, findability gaps, hours (incl. Google signal); "
      "guest-to-restaurant referral flows need PMS/POS."),
     ("13. Retail & visitor spending", 245, 257, "partial",
-     "Retail presence + invisibility gaps per town; spend capture needs "
-     "transaction data."),
+     "LIVE: pass-through/capture-gap towns + where visitors can't find hours "
+     "(ecosystem_answers.capture_gaps, spend_gap_towns). Dollar spend capture "
+     "needs transaction data."),
     ("14. Visibility & discovery", 258, 283, "live",
      "This is TasMap's core: a visibility/digital score for every business, "
      "gap patterns, and demand-capture analysis already exist."),
