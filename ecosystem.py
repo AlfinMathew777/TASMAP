@@ -18,6 +18,7 @@ import math
 from db import init_db
 import people_flow
 import visitor_flow
+import tas_facts
 
 # category -> node role, for counting demand-side capacity per town
 ACCOMMODATION = {"hotel", "motel", "hostel", "bed and breakfast", "guest house",
@@ -29,13 +30,25 @@ FOOD = {"restaurant", "cafe", "coffee shop", "pub", "bar", "bakery",
         "fast food", "fast food restaurant", "pizza restaurant",
         "seafood restaurant", "chinese restaurant"}
 
-# published assumptions used by the simulator — labelled, never hidden
+# Simulator constants — now sourced from tas_facts (research/*.md), not guessed.
+# Each numeric key keeps a matching entry in ASSUMPTION_SOURCES so the API/UI
+# can show where it came from. See tas_facts.py for the full citation on each.
 ASSUMPTIONS = {
-    "nights_per_visitor": 4.0,      # TVS-order avg; state-level
-    "spend_per_visitor": 2626,      # TVS YE-Mar-2025 avg spend/visitor (AUD)
-    "food_share": 0.22,             # share of visitor spend on food/drink
-    "retail_share": 0.14,
-    "local_retention": 0.55,        # rough share staying in TAS (labelled)
+    # was 4.0 (guessed) -> official TVS all-visitor ALOS is 9.2 nights
+    "nights_per_visitor": tas_facts.value("alos"),          # 9.2  (TVS YE Mar 2026)
+    "spend_per_visitor": tas_facts.value("aspv"),           # 2700 (TVS YE Mar 2026)
+    # shares of tourism consumption from TRA SRTSA Table 9 (per $100)
+    "food_share": tas_facts.value("spend_meals") / 100,     # 0.1367 restaurant/takeaway
+    "retail_share": tas_facts.value("spend_shopping") / 100,  # 0.0738 shopping/gifts
+    "local_retention": 0.55,        # labelled estimate — no clean public source
+}
+
+ASSUMPTION_SOURCES = {
+    "nights_per_visitor": tas_facts.get("alos"),
+    "spend_per_visitor": tas_facts.get("aspv"),
+    "food_share": tas_facts.get("spend_meals"),
+    "retail_share": tas_facts.get("spend_shopping"),
+    "local_retention": None,        # explicit: not sourced
 }
 
 
@@ -140,8 +153,12 @@ def build(con) -> dict:
                      t["accom"], "same-town accommodation stock",
                      note="hotel/short-stay/park substitution pool")
 
+    assumption_sources = {
+        k: (f.as_dict() if f is not None else None)
+        for k, f in ASSUMPTION_SOURCES.items()}
     return {"nodes": list(nodes.values()), "edges": edges,
             "assumptions": ASSUMPTIONS,
+            "assumption_sources": assumption_sources,
             "counts": {"nodes": len(nodes), "edges": len(edges),
                        "gateways": sum(1 for n in nodes.values() if n["type"] == "gateway"),
                        "regions": sum(1 for n in nodes.values() if n["type"] == "region"),

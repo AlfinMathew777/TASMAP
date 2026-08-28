@@ -993,7 +993,7 @@ async function showOracle() {
 
 function setActiveView(btn) {
   ["btn-map", "btn-oracle", "btn-council", "btn-startups", "btn-sectors",
-   "btn-market", "btn-pipeline", "btn-ecosystem"].forEach((b) => {
+   "btn-market", "btn-pipeline", "btn-ecosystem", "btn-sources"].forEach((b) => {
     const el = document.getElementById(b);
     if (el) el.classList.toggle("active", b === btn);
   });
@@ -1565,6 +1565,77 @@ async function runEcoSim(action) {
     }
   } catch (err) { out.innerHTML = `<p class="dim">Error: ${err.message}</p>`; }
 }
+
+/* ---------- SOURCES — the sourced facts behind every model number ---------- */
+let factsCache = null;
+const FACT_GROUP_ICONS = { demand: "◉", economy: "$", accommodation: "▤",
+                           gateways: "✈", attractions: "◆",
+                           business_spine: "▦", visibility: "◈", alt_models: "≠" };
+const FACT_GROUP_LABELS = { business_spine: "Business spine", visibility: "Visibility",
+                            alt_models: "Alt. models — do not mix" };
+function fmtFactValue(f) {
+  if (f.value === null || f.value === undefined) return "—";
+  const v = f.value;
+  if (f.unit && f.unit.startsWith("AUD")) return "$" + v.toLocaleString();
+  if (f.unit && f.unit.indexOf("%") === 0) return v + "%";
+  return typeof v === "number" ? v.toLocaleString() : String(v);
+}
+function fmtFactUnit(f) {
+  if (f.value === null || f.value === undefined) return "";
+  const u = f.unit || "";
+  if (u.startsWith("AUD")) return u.slice(3).trim();   // $ already shown
+  if (u.indexOf("%") === 0) return u.slice(1).trim();  // % already shown
+  return u;
+}
+async function showSources() {
+  const mySeq = ++viewSeq;
+  setActiveView("btn-sources");
+  $("panel").classList.add("oracle-wide");
+  $("breadcrumb").innerHTML = `<span class="here">SOURCES — the official numbers behind the models</span>`;
+  let d;
+  try {
+    d = factsCache || (factsCache = await api("/api/facts"));
+  } catch (err) {
+    $("panel-body").innerHTML = `<div class="lens"><p class="dim">${err.message}</p></div>`;
+    return;
+  }
+  if (mySeq !== viewSeq) return;
+  const badge = (s) => {
+    const c = { verified: "var(--moss)", partial: "var(--amber)", unknown: "var(--ink-dim)" }[s];
+    return `<b style="color:${c};font-size:10px;letter-spacing:.5px">${s.toUpperCase()}</b>`;
+  };
+  const groups = Object.keys(d.groups).map((name) => {
+    const rows = d.groups[name].map((f) => {
+      const src = f.url
+        ? `<a href="${f.url}" target="_blank" rel="noopener" style="color:var(--sea)">${f.source}</a>`
+        : `<span class="dim">${f.source}</span>`;
+      return `<div class="pattern">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+          <span>${f.label}</span>
+          <span style="white-space:nowrap"><b>${fmtFactValue(f)}</b>
+            <small class="dim" style="font-size:10px"> ${fmtFactUnit(f)}</small></span>
+        </div>
+        <div class="dim" style="font-size:11px;margin-top:3px">${badge(f.status)}
+          · ${f.period} · ${src}</div>
+        ${f.note ? `<div class="dim" style="font-size:11px;margin-top:2px">${f.note}</div>` : ""}</div>`;
+    }).join("");
+    const icon = FACT_GROUP_ICONS[name] || "•";
+    const title = FACT_GROUP_LABELS[name] || (name[0].toUpperCase() + name.slice(1));
+    return `<div class="lens"><h3><span class="n">${icon}</span>${title}</h3>${rows}</div>`;
+  }).join("");
+  $("panel-body").innerHTML = `
+    <h2 class="scope">Sourced Facts</h2>
+    <div class="scope-sub">${d.counts.total} official figures ·
+      <span style="color:var(--moss)">${d.counts.verified} verified</span> ·
+      <span style="color:var(--amber)">${d.counts.partial} partial</span> ·
+      <span style="color:var(--ink-dim)">${d.counts.unknown} unknown</span> ·
+      compiled ${d.research_date}</div>
+    <div class="lens" style="background:var(--bg-card)"><h3><span class="n">⚖</span>The rule</h3>
+      <p class="dim" style="font-size:12px">${d.rule}</p>
+      <p class="dim" style="font-size:11.5px;margin-top:6px"><b>Never add together:</b> ${d.note}</p></div>
+    ${groups}`;
+}
+window.showSources = showSources;
 window.setCrm = setCrm;
 window.showSector = showSector;
 window.showSectorStory = showSectorStory;

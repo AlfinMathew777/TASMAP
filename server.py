@@ -19,6 +19,7 @@ import routes as walk_routes
 import ecosystem
 import ecosystem_answers
 import ecosystem_questions
+import tas_facts
 import sector_churn
 import value_ladder
 import federal_analysis
@@ -556,6 +557,7 @@ def _eco_graph(con):
 def api_ecosystem(con):
     g = _eco_graph(con)
     return {"counts": g["counts"], "assumptions": g["assumptions"],
+            "assumption_sources": g.get("assumption_sources", {}),
             "nodes": g["nodes"], "edges": g["edges"],
             "intelligence": ecosystem.intelligence(g),
             "hidden_dependencies": ecosystem.hidden_dependencies(g),
@@ -845,6 +847,7 @@ ROUTES = {
     "/api/ecosystem_sim": lambda con, params: api_ecosystem_sim(con, params),
     "/api/ecosystem_coverage": lambda con, params: ecosystem_questions.matrix(),
     "/api/ecosystem_answers": lambda con, params: ecosystem_answers.answer_all(con),
+    "/api/facts": lambda con, params: tas_facts.all_facts(),
     "/api/sector_list": lambda con, params: api_sector_list(con),
     "/api/sector": lambda con, params: api_sector(con, params),
     "/api/sector_story": lambda con, params: api_sector_story(con, params),

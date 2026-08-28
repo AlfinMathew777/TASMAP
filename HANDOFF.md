@@ -64,7 +64,9 @@ python -c "from db import init_db; from engine import rescore_all; rescore_all(i
   trends, 30-day proof loop via `grade_predictions.py`), `snapshots.py`,
   `sector_stats.py` (pure LQ/z-score/decomposition/shift-share/HHI — has
   tests), `sector_analysis.py`, `story.py` (has an invented-number guard),
-  `visitor_flow.py`, `state_pulse.py`, `ecosystem.py` + `ecosystem_questions.py`.
+  `visitor_flow.py`, `state_pulse.py`, `ecosystem.py` + `ecosystem_questions.py`
+  + `ecosystem_answers.py`, `tas_facts.py` (53 sourced official figures behind
+  the models; backed by `research/*.md`; served at `/api/facts`, SOURCES view).
 - **Sales/ops**: `crm.py`, `routes.py` (field walk routes), `report.py`,
   `audit.py` (shareable owner audit), `digest.py`, `observations.py`,
   `backup.py`, `tunnel.py` + `tunnel_keeper.py`.
@@ -80,6 +82,10 @@ python -c "from db import init_db; from engine import rescore_all; rescore_all(i
   cascade analysis, hidden dependencies, + a coverage matrix mapping a
   760-question research brief to live(291)/partial(247)/needs-data(222).
 - Field app (`/field.html`), key-gated writes, observations.
+- **Sourced-facts layer** (`tas_facts.py` + `research/`): 53 official figures
+  with source/period/URL/status; SOURCES nav view. Repointed the ecosystem
+  simulator's constants to these (fixed nights/visitor 4.0→9.2, spend→$2,700,
+  food/retail shares→TSA Table 9). UNKNOWNs preserved, never invented.
 - 145 tests green. Pushed to https://github.com/AlfinMathew777/TASMAP
 
 ## 7. Where we STOPPED / what to do next (priority order)
