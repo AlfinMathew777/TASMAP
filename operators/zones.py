@@ -43,6 +43,22 @@ def snapshot_zone(con, zone: dict = IRRIGATION_CORRIDOR) -> dict:
                 zone["towns"])})}
 
 
+def snapshot_if_due(con, zone: dict = IRRIGATION_CORRIDOR) -> dict:
+    """monthly guard — snapshot only if this calendar month has none yet.
+    safe to call daily; the append-only series stays one row per business per
+    month, not per day."""
+    this_month = date.today().strftime("%Y-%m")
+    latest = con.execute(
+        "SELECT MAX(snapshot_date) FROM zone_snapshots WHERE experiment_zone=?",
+        (zone["zone"],)).fetchone()[0]
+    if latest and latest.startswith(this_month):
+        return {"zone": zone["zone"], "action": "skipped",
+                "reason": f"already snapshotted this month ({latest})"}
+    result = snapshot_zone(con, zone)
+    result["action"] = "snapshotted"
+    return result
+
+
 def history(con, zone_name: str = "northern_midlands_irrigation") -> list[dict]:
     """dated snapshot counts for a zone — the longitudinal series."""
     rows = con.execute(
@@ -54,8 +70,14 @@ def history(con, zone_name: str = "northern_midlands_irrigation") -> list[dict]:
 
 
 if __name__ == "__main__":
+    import sys
     con = init_db()
-    result = snapshot_zone(con)
-    print("T0 baseline captured:", result)
+    # --monthly: guarded (for the daily task); default: force (manual T0)
+    if "--monthly" in sys.argv:
+        result = snapshot_if_due(con)
+    else:
+        result = snapshot_zone(con)
+        result["action"] = "snapshotted"
+    print("zone snapshot:", result)
     print("history:", history(con))
     con.close()

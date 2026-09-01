@@ -31,6 +31,8 @@ STEPS = [
     ("grade due predictions", [sys.executable, str(ROOT / "grade_predictions.py")]),
     ("overture release baseline", [sys.executable, str(ROOT / "overture_diff.py")]),
     ("weekly digest", [sys.executable, str(ROOT / "digest.py")]),
+    ("irrigation corridor snapshot (monthly guard)",
+     [sys.executable, "-m", "operators.zones", "--monthly"]),
     ("nightly backup", [sys.executable, str(ROOT / "backup.py")]),
 ]
 
