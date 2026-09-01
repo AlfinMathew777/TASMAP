@@ -1,0 +1,58 @@
+"""operator layer — pure scoring math (no db needed)."""
+import unittest
+
+from operators.opportunity import _combined
+from operators.demand import _pct_rank, _haversine_km
+from operators.select import _subcategory
+from operators.ai_sweep import _norm
+
+
+class TestVisibilityFallback(unittest.TestCase):
+    def test_falls_back_to_digital_before_sweep(self):
+        # ai_vis unmeasured => combined is digital alone, not halved
+        self.assertEqual(_combined(80, 0, ran=False), 80)
+
+    def test_blends_after_sweep(self):
+        self.assertEqual(_combined(80, 20, ran=True), 50.0)
+
+
+class TestOpportunityFormula(unittest.TestCase):
+    def test_high_demand_low_visibility_scores_high(self):
+        demand, combined = 90.0, 20.0
+        opp = round(demand * (1 - combined / 100), 1)
+        self.assertEqual(opp, 72.0)
+
+    def test_full_visibility_zeroes_opportunity(self):
+        self.assertEqual(round(90 * (1 - 100 / 100), 1), 0.0)
+
+
+class TestPercentileRank(unittest.TestCase):
+    def test_max_is_100(self):
+        self.assertEqual(_pct_rank(10, [1, 5, 10]), 100.0)
+
+    def test_min_is_0(self):
+        self.assertEqual(_pct_rank(1, [1, 5, 10]), 0.0)
+
+
+class TestSubcategory(unittest.TestCase):
+    def test_maps_known_categories(self):
+        self.assertEqual(_subcategory("hotel"), "accommodation")
+        self.assertEqual(_subcategory("distillery"), "experience")
+        self.assertEqual(_subcategory("cafe"), "food_drink")
+
+    def test_unknown_is_none(self):
+        self.assertIsNone(_subcategory("plumber"))
+
+
+class TestNorm(unittest.TestCase):
+    def test_strips_punctuation_and_case(self):
+        self.assertEqual(_norm("Spotty-Dog Brewery!"), "spottydog brewery")
+
+
+class TestHaversine(unittest.TestCase):
+    def test_zero_distance(self):
+        self.assertAlmostEqual(_haversine_km(-42.8, 147.3, -42.8, 147.3), 0.0, places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

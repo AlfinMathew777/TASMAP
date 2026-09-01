@@ -20,6 +20,8 @@ import ecosystem
 import ecosystem_answers
 import ecosystem_questions
 import tas_facts
+from operators import opportunity as op_layer
+from operators import zones as op_zones
 import sector_churn
 import value_ladder
 import federal_analysis
@@ -848,6 +850,11 @@ ROUTES = {
     "/api/ecosystem_coverage": lambda con, params: ecosystem_questions.matrix(),
     "/api/ecosystem_answers": lambda con, params: ecosystem_answers.answer_all(con),
     "/api/facts": lambda con, params: tas_facts.all_facts(),
+    "/api/prospects": lambda con, params: {
+        "summary": op_layer.summary(con),
+        "prospects": op_layer.prospect_list(con, int((params.get("n") or ["50"])[0]))},
+    "/api/zone_baseline": lambda con, params: {
+        "history": op_zones.history(con)},
     "/api/sector_list": lambda con, params: api_sector_list(con),
     "/api/sector": lambda con, params: api_sector(con, params),
     "/api/sector_story": lambda con, params: api_sector_story(con, params),

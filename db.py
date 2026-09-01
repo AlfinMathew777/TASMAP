@@ -223,10 +223,72 @@ def connect(db_path=None):
     return con
 
 
+# v1 scored-operator layer (tourism vertical). one db, timestamped, re-runnable.
+OPERATOR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS operators (
+  id INTEGER PRIMARY KEY,
+  business_id INTEGER,            -- link back to businesses spine
+  name TEXT NOT NULL,
+  category TEXT,
+  subcategory TEXT,
+  region TEXT,
+  municipality TEXT,
+  lat REAL, lng REAL,
+  address TEXT, phone TEXT, website TEXT,
+  source TEXT,
+  first_seen TEXT, last_updated TEXT
+);
+CREATE TABLE IF NOT EXISTS digital_signals (
+  operator_id INTEGER,
+  atdw_present INTEGER DEFAULT 0, atdw_complete INTEGER DEFAULT 0,
+  gbp_present INTEGER DEFAULT 0, gbp_photos INTEGER,
+  gbp_reviews_count INTEGER, gbp_last_review_date TEXT,
+  website_status INTEGER DEFAULT 0, booking_present INTEGER DEFAULT 0,
+  nap_consistent INTEGER DEFAULT 0, captured_at TEXT
+);
+CREATE TABLE IF NOT EXISTS queries (
+  id INTEGER PRIMARY KEY,
+  region TEXT, category TEXT, prompt_text TEXT
+);
+CREATE TABLE IF NOT EXISTS ai_visibility (
+  operator_id INTEGER, query_id INTEGER, assistant TEXT,
+  appeared INTEGER DEFAULT 0, info_correct INTEGER,
+  prominence REAL, run_at TEXT
+);
+-- region grain: municipality-level demand is unpublished (TVS UNKNOWN), so
+-- we proxy from region. honest limitation, documented in operators/demand.py.
+CREATE TABLE IF NOT EXISTS demand (
+  region TEXT PRIMARY KEY,
+  visitors INTEGER, nights INTEGER, spend_proxy INTEGER,
+  intl_share REAL, source TEXT, updated TEXT
+);
+CREATE TABLE IF NOT EXISTS investment_signals (
+  operator_id INTEGER, signal_type TEXT, source TEXT,
+  tier INTEGER, observed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS scores (
+  operator_id INTEGER PRIMARY KEY,
+  demand_score REAL, digital_score REAL, ai_visibility_score REAL,
+  investment_tier INTEGER, opportunity_score REAL, computed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS verification (
+  operator_id INTEGER PRIMARY KEY,
+  status TEXT DEFAULT 'unverified',   -- unverified|verified|closed|duplicate
+  verified_by TEXT, method TEXT, notes TEXT, verified_at TEXT
+);
+-- natural-experiment baseline, append-only (never overwrite a dated row)
+CREATE TABLE IF NOT EXISTS zone_snapshots (
+  experiment_zone TEXT, business_id INTEGER, name TEXT,
+  snapshot_date TEXT, digital_score INTEGER, review_count INTEGER, status TEXT
+);
+"""
+
+
 def init_db(db_path=None):
     """Create schema if missing; returns an open connection."""
     con = connect(db_path)
     con.executescript(SCHEMA)
+    con.executescript(OPERATOR_SCHEMA)
     # migrations for DBs created before these columns existed
     cols = [r[1] for r in con.execute("PRAGMA table_info(oracle_predictions)")]
     if "business_id" not in cols:
