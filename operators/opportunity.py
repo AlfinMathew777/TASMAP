@@ -77,6 +77,27 @@ def prospect_list(con, n: int = 25) -> list[dict]:
     return out
 
 
+def operators_geo(con) -> list[dict]:
+    """all scored operators with coords — for the map layer (m7)."""
+    ran = _sweep_ran(con)
+    rows = con.execute(
+        """SELECT o.id, o.business_id, o.name, o.subcategory, o.region, o.municipality,
+                  o.lat, o.lng, s.opportunity_score, s.demand_score,
+                  s.digital_score, s.ai_visibility_score, s.investment_tier,
+                  COALESCE(v.status,'unverified') AS verification
+           FROM scores s JOIN operators o ON o.id = s.operator_id
+           LEFT JOIN verification v ON v.operator_id = o.id
+           WHERE o.lat IS NOT NULL""").fetchall()
+    out = []
+    for r in rows:
+        r = dict(r)
+        combined = _combined(r["digital_score"], r["ai_visibility_score"], ran)
+        r["combined_visibility"] = round(combined, 1)
+        r["sweet_spot"] = SWEET_LOW <= combined <= SWEET_HIGH
+        out.append(r)
+    return out
+
+
 def summary(con) -> dict:
     ran = _sweep_ran(con)
     total = sweet = invisible = 0

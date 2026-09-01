@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0c1418">
+<title>TasMap · Prospect Verification</title>
+<style>
+:root { --bg:#0c1418; --card:#16252d; --line:#24363f; --ink:#e8f0ee;
+  --dim:#93a8a4; --moss:#7fb069; --amber:#f4a259; --red:#e4572e; --sea:#3d8ea9; }
+* { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
+body { background:var(--bg); color:var(--ink);
+  font-family:"Segoe UI",system-ui,sans-serif; padding-bottom:40px; }
+header { position:sticky; top:0; z-index:5; background:var(--bg);
+  padding:14px 16px 10px; border-bottom:1px solid var(--line); }
+h1 { font-family:Cambria,Georgia,serif; font-size:20px; letter-spacing:1px; }
+h1 span { color:var(--moss); }
+.progress { font-size:12px; color:var(--dim); margin-top:3px; }
+.task { background:var(--card); border:1px solid var(--line); border-radius:14px;
+  margin:10px 16px; padding:14px 16px; }
+.name { font-size:17px; font-weight:600; }
+.meta { font-size:12.5px; color:var(--dim); margin-top:3px; }
+.scores { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.chip { font-size:11px; padding:3px 9px; border-radius:10px; background:#0d1a20;
+  border:1px solid var(--line); color:var(--dim); }
+.chip b { color:var(--ink); }
+.chip.opp { border-color:var(--amber); } .chip.opp b { color:var(--amber); }
+.chip.sweet { border-color:var(--moss); color:var(--moss); }
+.contact { font-size:12.5px; margin-top:8px; }
+.contact a { color:var(--sea); text-decoration:none; }
+.notes { width:100%; margin-top:10px; background:#0d1a20; color:var(--ink);
+  border:1px solid var(--line); border-radius:10px; padding:11px; font-size:15px; }
+.btns { display:flex; gap:8px; margin-top:10px; }
+.btns button { flex:1; padding:13px 6px; font-size:14px; font-weight:700;
+  border:none; border-radius:12px; cursor:pointer; }
+.v { background:var(--moss); color:#142; }
+.c { background:none; border:1px solid var(--red)!important; color:var(--red); }
+.d { background:none; border:1px solid var(--dim)!important; color:var(--dim); }
+.empty { text-align:center; color:var(--dim); padding:50px 30px; font-size:14px; }
+.toast { position:fixed; left:16px; right:16px; bottom:20px; z-index:20;
+  background:var(--moss); color:#142; font-weight:600; padding:14px;
+  border-radius:12px; text-align:center; display:none; }
+#gate { position:fixed; inset:0; background:var(--bg); z-index:30; display:none;
+  flex-direction:column; justify-content:center; padding:32px; }
+#gate.open { display:flex; }
+#gate h2 { font-family:Cambria,Georgia,serif; margin-bottom:8px; }
+#gate p { color:var(--dim); font-size:13px; margin-bottom:16px; }
+#gate input, #gate button { padding:15px; font-size:16px; border-radius:12px;
+  border:1px solid var(--line); }
+#gate input { background:var(--card); color:var(--ink); }
+#gate button { background:var(--moss); color:#142; font-weight:700; border:none;
+  margin-top:12px; cursor:pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TAS<span>MAP</span> · prospect verification</h1>
+  <div class="progress" id="progress">loading…</div>
+</header>
+<div id="list"><div class="empty">loading queue…</div></div>
+<div class="toast" id="toast"></div>
+<div id="gate">
+  <h2>Verifier key</h2>
+  <p>Enter the 6-digit field key to save verifications from this device.</p>
+  <input id="keyinput" inputmode="numeric" placeholder="000000">
+  <button onclick="saveKey()">Unlock</button>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const KEY = "tasmap_field_key";
+let queue = [];
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  setTimeout(() => t.style.display = "none", 1800);
+}
+function saveKey() {
+  const k = $("keyinput").value.trim();
+  if (k) { localStorage.setItem(KEY, k); $("gate").classList.remove("open"); }
+}
+async function load() {
+  const r = await fetch("/api/verify_queue?n=100").then(x => x.json());
+  if (!r.success) { $("list").innerHTML = `<div class="empty">${r.error}</div>`; return; }
+  queue = r.data.queue;
+  const p = r.data.progress;
+  $("progress").textContent =
+    `${p.verified} verified · ${p.closed} closed · ${p.duplicate} dup · ${p.unverified} to go`;
+  render();
+}
+function render() {
+  if (!queue.length) { $("list").innerHTML =
+    `<div class="empty">Queue clear — every top prospect has a status. 🎉</div>`; return; }
+  $("list").innerHTML = queue.map(q => {
+    const combined = 0.5 * q.digital_score + 0.5 * q.ai_visibility_score;
+    const sweet = combined >= 30 && combined <= 60;
+    const contact = [
+      q.phone ? `<a href="tel:${q.phone}">${q.phone}</a>` : "",
+      q.website ? `<a href="${q.website}" target="_blank" rel="noopener">website</a>` : "",
+      q.lat ? `<a href="https://www.google.com/maps/search/?api=1&query=${q.lat},${q.lng}" target="_blank" rel="noopener">map</a>` : "",
+    ].filter(Boolean).join(" · ");
+    return `<div class="task" id="op-${q.id}">
+      <div class="name">${q.name}</div>
+      <div class="meta">${q.subcategory} · ${q.municipality || ""}, ${q.region}</div>
+      <div class="scores">
+        <span class="chip opp">opp <b>${q.opportunity_score}</b></span>
+        <span class="chip">demand <b>${q.demand_score}</b></span>
+        <span class="chip">digital <b>${q.digital_score}</b></span>
+        <span class="chip">AI vis <b>${q.ai_visibility_score}</b></span>
+        <span class="chip">invest T${q.investment_tier}</span>
+        ${sweet ? '<span class="chip sweet">sweet spot</span>' : ""}
+      </div>
+      ${contact ? `<div class="contact">${contact}</div>` : ""}
+      <input class="notes" id="notes-${q.id}" placeholder="notes (optional)…">
+      <div class="btns">
+        <button class="v" onclick="mark(${q.id},'verified')">✓ Operating</button>
+        <button class="c" onclick="mark(${q.id},'closed')">✕ Closed</button>
+        <button class="d" onclick="mark(${q.id},'duplicate')">Dup</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+async function mark(operatorId, status) {
+  const notes = ($(`notes-${operatorId}`) || {}).value || "";
+  const key = localStorage.getItem(KEY) || "";
+  const res = await fetch("/api/verify_operator", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Field-Key": key },
+    body: JSON.stringify({ operator_id: operatorId, status, notes }),
+  }).then(x => x.json()).catch(() => ({ success: false, error: "network" }));
+  if (!res.success) {
+    if (/key/i.test(res.error || "")) { $("gate").classList.add("open"); return; }
+    toast(res.error || "failed"); return;
+  }
+  const card = $(`op-${operatorId}`); if (card) card.remove();
+  queue = queue.filter(q => q.id !== operatorId);
+  toast(status === "verified" ? "Verified ✓" : status);
+  if (!queue.length) render();
+}
+load();
+</script>
+</body>
+</html>

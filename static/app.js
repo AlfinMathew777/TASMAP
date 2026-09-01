@@ -180,6 +180,46 @@ async function toggleIncome() {
   btn.classList.add("on");
 }
 
+/* ---------- tourism prospects layer (scored operator layer, v1) ---------- */
+let prospectLayer = null, prospectVisible = false;
+
+async function toggleProspects() {
+  const btn = $("btn-prospects");
+  if (prospectVisible) {
+    map.removeLayer(prospectLayer);
+    prospectVisible = false;
+    btn.classList.remove("on");
+    return;
+  }
+  if (!prospectLayer) {
+    const d = await api("/api/operators_geo");
+    prospectLayer = L.layerGroup();
+    const maxOpp = Math.max(1, ...d.operators.map((o) => o.opportunity_score || 0));
+    d.operators.forEach((o) => {
+      if (!o.lat) return;
+      const opp = o.opportunity_score || 0;
+      // hotter = higher opportunity (the sell targets); moss ring = sweet spot
+      const color = opp >= 60 ? "#e4572e" : opp >= 40 ? "#f4a259" : "#3d8ea9";
+      const verified = o.verification === "verified";
+      const c = L.circleMarker([o.lat, o.lng], {
+        radius: 5 + 11 * (opp / maxOpp),
+        color: o.sweet_spot ? "#7fb069" : color,
+        fillColor: color, fillOpacity: verified ? 0.75 : 0.4,
+        weight: o.sweet_spot ? 3 : 1,
+      });
+      c.bindTooltip(
+        `${o.name} — opp ${opp} · demand ${o.demand_score} · visibility ${o.combined_visibility}` +
+        `${o.sweet_spot ? " · sweet spot" : ""}${verified ? " · ✓ verified" : ""}`);
+      if (o.business_id) c.on("click", () => openBusiness(o.business_id));
+      prospectLayer.addLayer(c);
+    });
+  }
+  prospectLayer.addTo(map);
+  prospectVisible = true;
+  btn.classList.add("on");
+}
+window.toggleProspects = toggleProspects;
+
 /* ---------- people flow: population circles + airport arrivals ---------- */
 let peopleLayer = null, peopleVisible = false;
 

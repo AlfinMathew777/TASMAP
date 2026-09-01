@@ -22,6 +22,7 @@ import ecosystem_questions
 import tas_facts
 from operators import opportunity as op_layer
 from operators import zones as op_zones
+from operators import verify as op_verify
 import sector_churn
 import value_ladder
 import federal_analysis
@@ -779,6 +780,15 @@ def post_verify(con, body):
     return {"verified": biz_id}
 
 
+def post_verify_operator(con, body):
+    """m5 — one-tap prospect verification from the field app."""
+    operator_id = int(body.get("operator_id") or 0)
+    status = str(body.get("status") or "verified")
+    notes = str(body.get("notes") or "")
+    verified_by = str(body.get("verified_by") or "field")
+    return op_verify.set_verification(con, operator_id, status, notes, verified_by)
+
+
 def post_claim(con, body):
     biz_id = int(body.get("business_id") or 0)
     if con.execute("SELECT id FROM businesses WHERE id=?", (biz_id,)).fetchone() is None:
@@ -853,8 +863,13 @@ ROUTES = {
     "/api/prospects": lambda con, params: {
         "summary": op_layer.summary(con),
         "prospects": op_layer.prospect_list(con, int((params.get("n") or ["50"])[0]))},
+    "/api/operators_geo": lambda con, params: {
+        "operators": op_layer.operators_geo(con)},
     "/api/zone_baseline": lambda con, params: {
         "history": op_zones.history(con)},
+    "/api/verify_queue": lambda con, params: {
+        "progress": op_verify.progress(con),
+        "queue": op_verify.verify_queue(con, int((params.get("n") or ["100"])[0]))},
     "/api/sector_list": lambda con, params: api_sector_list(con),
     "/api/sector": lambda con, params: api_sector(con, params),
     "/api/sector_story": lambda con, params: api_sector_story(con, params),
@@ -880,6 +895,7 @@ ROUTES = {
 
 POST_ROUTES = {
     "/api/verify": post_verify,
+    "/api/verify_operator": post_verify_operator,
     "/api/claim": post_claim,
     "/api/claim/review": post_review,
     "/api/field_update": post_field_update,
