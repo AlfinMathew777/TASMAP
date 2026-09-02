@@ -8,12 +8,12 @@ from operators.ai_sweep import _norm
 
 
 class TestVisibilityFallback(unittest.TestCase):
-    def test_falls_back_to_digital_before_sweep(self):
-        # ai_vis unmeasured => combined is digital alone, not halved
-        self.assertEqual(_combined(80, 0, ran=False), 80)
+    def test_falls_back_to_digital_when_unmeasured(self):
+        # ai untested => combined is digital alone, not halved
+        self.assertEqual(_combined(80, 0, measured=False), 80)
 
-    def test_blends_after_sweep(self):
-        self.assertEqual(_combined(80, 20, ran=True), 50.0)
+    def test_blends_when_measured(self):
+        self.assertEqual(_combined(80, 20, measured=True), 50.0)
 
 
 class TestOpportunityFormula(unittest.TestCase):
@@ -52,6 +52,26 @@ class TestNorm(unittest.TestCase):
 class TestHaversine(unittest.TestCase):
     def test_zero_distance(self):
         self.assertAlmostEqual(_haversine_km(-42.8, 147.3, -42.8, 147.3), 0.0, places=3)
+
+
+class TestIntelOverlay(unittest.TestCase):
+    def test_broken_sites_override_low(self):
+        from operators.intel import DIGITAL_OVERRIDE
+        for q in ("none", "404", "ssl", "mill", "parent-only"):
+            self.assertLessEqual(DIGITAL_OVERRIDE[q], 20)
+        self.assertEqual(DIGITAL_OVERRIDE["moderate"], 60)
+
+    def test_city_alias_matches_composite_suburb(self):
+        from operators.intel import _town_in_suburb
+        self.assertTrue(_town_in_suburb("hobart", "battery point / salamanca"))
+        self.assertFalse(_town_in_suburb("derwent bridge", "waratah"))
+
+    def test_candidate_invisible_carries_no_ai_score(self):
+        # honesty rule: looked-for-but-not-found stays UNKNOWN, never 0
+        from operators.intel import ALL_INTEL
+        for it in ALL_INTEL:
+            if it.ai_status == "candidate_invisible":
+                self.assertIsNone(it.ai_score)
 
 
 if __name__ == "__main__":

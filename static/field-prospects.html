@@ -87,6 +87,17 @@ async function load() {
     `${p.verified} verified · ${p.closed} closed · ${p.duplicate} dup · ${p.unverified} to go`;
   render();
 }
+function observed(q) {
+  // observed intel (research overlay) — only when present
+  const bits = [];
+  if (q.digital_quality) bits.push(`site: <b>${q.digital_quality}</b>`);
+  if (q.ai_status && q.ai_status !== "untested")
+    bits.push(`AI: <b>${q.ai_status.replace("_", " ")}</b>`);
+  if (q.investment_note) bits.push(q.investment_note);
+  const note = q.intel_note ? `<div style="color:var(--dim);font-size:11px;margin-top:3px">${q.intel_note}</div>` : "";
+  if (!bits.length && !note) return "";
+  return `<div style="font-size:11.5px;color:var(--amber);margin-top:7px">◎ observed · ${bits.join(" · ")}</div>${note}`;
+}
 function render() {
   if (!queue.length) { $("list").innerHTML =
     `<div class="empty">Queue clear — every top prospect has a status. 🎉</div>`; return; }
@@ -109,6 +120,7 @@ function render() {
         <span class="chip">invest T${q.investment_tier}</span>
         ${sweet ? '<span class="chip sweet">sweet spot</span>' : ""}
       </div>
+      ${observed(q)}
       ${contact ? `<div class="contact">${contact}</div>` : ""}
       <input class="notes" id="notes-${q.id}" placeholder="notes (optional)…">
       <div class="btns">

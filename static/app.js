@@ -196,7 +196,7 @@ async function toggleProspects() {
     prospectLayer = L.layerGroup();
     const maxOpp = Math.max(1, ...d.operators.map((o) => o.opportunity_score || 0));
     d.operators.forEach((o) => {
-      if (!o.lat) return;
+      if (!o.lat || o.verification === "closed") return;   // dead venues aren't prospects
       const opp = o.opportunity_score || 0;
       // hotter = higher opportunity (the sell targets); moss ring = sweet spot
       const color = opp >= 60 ? "#e4572e" : opp >= 40 ? "#f4a259" : "#3d8ea9";

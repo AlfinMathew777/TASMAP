@@ -85,19 +85,26 @@ def select_operators(con, limit: int = TARGET_MAX) -> int:
     picked = picked[:limit]
 
     today = date.today().isoformat()
-    con.execute("DELETE FROM operators")
     con.execute("DELETE FROM digital_signals")
     for r in picked:
-        cur = con.execute(
+        # upsert on business_id -> stable operator id across runs
+        con.execute(
             """INSERT INTO operators
                (business_id, name, category, subcategory, region, municipality,
                 lat, lng, address, phone, website, source, first_seen, last_updated)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(business_id) DO UPDATE SET
+                 name=excluded.name, category=excluded.category,
+                 subcategory=excluded.subcategory, region=excluded.region,
+                 municipality=excluded.municipality, phone=excluded.phone,
+                 website=excluded.website, last_updated=excluded.last_updated""",
             (r["id"], r["name"], r["category"], r["_sub"],
              REGION_MAP.get(r["region"], r["region"]), r["suburb"],
              r["lat"], r["lon"], r["street"], r["phone"], r["website"],
              "tasmap-spine", today, today))
-        _first_pass_signals(con, cur.lastrowid, r, today)
+        oid = con.execute(
+            "SELECT id FROM operators WHERE business_id=?", (r["id"],)).fetchone()[0]
+        _first_pass_signals(con, oid, r, today)
     con.commit()
     return len(picked)
 

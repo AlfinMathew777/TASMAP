@@ -86,7 +86,14 @@ python -c "from db import init_db; from engine import rescore_all; rescore_all(i
   with source/period/URL/status; SOURCES nav view. Repointed the ecosystem
   simulator's constants to these (fixed nights/visitor 4.0→9.2, spend→$2,700,
   food/retail shares→TSA Table 9). UNKNOWNs preserved, never invented.
-- 145 tests green. Pushed to https://github.com/AlfinMathew777/TASMAP
+- **Operator-intelligence overlay** (`operators/intel.py` + research/): observed
+  data for ~64 named operators (live AI/web visibility, scraped site quality,
+  named closures, grant/DA investment tiers). `apply_intel` region-guard-matches
+  them to the spine and overrides digital, ai (multi-prompt-visible only —
+  untested stays UNKNOWN, never 0), investment, and closure status. Closed
+  operators leave the prospect queue & map. Operator ids are now stable
+  (UPSERT on business_id) so field verifications survive pipeline re-runs.
+- 158 tests green. Pushed to https://github.com/AlfinMathew777/TASMAP
 
 ## 7. Where we STOPPED / what to do next (priority order)
 1. **Google Places API integration** — the #1 unlock. User must create a free

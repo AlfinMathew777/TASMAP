@@ -20,9 +20,11 @@ def verify_queue(con, n: int = 100, pending_only: bool = True) -> list[dict]:
                    o.municipality, o.phone, o.website, o.lat, o.lng,
                    s.opportunity_score, s.demand_score, s.digital_score,
                    s.ai_visibility_score, s.investment_tier,
-                   COALESCE(v.status,'unverified') AS status, v.notes
+                   COALESCE(v.status,'unverified') AS status, v.notes,
+                   oi.digital_quality, oi.ai_status, oi.investment_note, oi.note AS intel_note
             FROM scores s JOIN operators o ON o.id = s.operator_id
             LEFT JOIN verification v ON v.operator_id = o.id
+            LEFT JOIN operator_intel oi ON oi.operator_id = o.id
             {where}
             ORDER BY s.opportunity_score DESC, s.investment_tier DESC
             LIMIT ?""", (n,)).fetchall()

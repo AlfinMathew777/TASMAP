@@ -20,11 +20,16 @@ DIGITAL_WEIGHTS = {
 
 
 def digital_scores(con) -> dict[int, float]:
-    """online-presence score per operator (existing engine score, 0-100)."""
+    """online-presence score per operator. observed site quality (intel
+    overlay) overrides the engine score where a url was found dead/mill/absent."""
     rows = con.execute(
-        """SELECT o.id, b.digital_score
-           FROM operators o JOIN businesses b ON b.id = o.business_id""").fetchall()
-    return {r[0]: float(r[1] or 0) for r in rows}
+        """SELECT o.id, b.digital_score, oi.digital_override
+           FROM operators o JOIN businesses b ON b.id = o.business_id
+           LEFT JOIN operator_intel oi ON oi.operator_id = o.id""").fetchall()
+    out = {}
+    for oid, engine, override in rows:
+        out[oid] = float(override if override is not None else (engine or 0))
+    return out
 
 
 def investment_tiers(con) -> dict[int, int]:
@@ -49,6 +54,10 @@ def investment_tiers(con) -> dict[int, int]:
                 has_socials = bool(socials.strip())
         if has_socials:
             tier[oid] = max(tier.get(oid, 0), 1)
+    # observed grant/DA tiers from the intel overlay (tiers 2-3 the proxy can't see)
+    for oid, t in con.execute(
+            "SELECT operator_id, investment_tier FROM operator_intel WHERE investment_tier IS NOT NULL"):
+        tier[oid] = max(tier.get(oid, 0), t)
     # fill zeros for the rest
     all_ids = [r[0] for r in con.execute("SELECT id FROM operators")]
     return {oid: tier.get(oid, 0) for oid in all_ids}

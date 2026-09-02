@@ -18,14 +18,23 @@ from operators import ai_sweep
 SWEET_LOW, SWEET_HIGH = 30, 60
 
 
-def _sweep_ran(con) -> bool:
-    """has the paid ai sweep produced any rows? until it has, ai_vis=0 means
-    'not yet measured', not 'invisible' — so visibility falls back to digital."""
-    return con.execute("SELECT COUNT(*) FROM ai_visibility").fetchone()[0] > 0
+def _measured_ai(con) -> dict[int, float]:
+    """observed ai-visibility per operator: sweep results + intel 'visible'
+    scores. an operator NOT here is untested -> ai stays UNKNOWN (never a
+    measured 0), and its visibility falls back to digital."""
+    ai = dict(ai_sweep.ai_visibility_scores(con))     # sweep (0 for untested)
+    measured = {oid for oid, in con.execute(
+        "SELECT DISTINCT operator_id FROM ai_visibility")}
+    # intel visible operators carry an observed ai_score
+    for oid, score in con.execute(
+            "SELECT operator_id, ai_score FROM operator_intel WHERE ai_score IS NOT NULL"):
+        ai[oid] = max(ai.get(oid, 0.0), float(score))
+        measured.add(oid)
+    return {"ai": ai, "measured": measured}
 
 
-def _combined(dig: float, av: float, ran: bool) -> float:
-    return (0.5 * dig + 0.5 * av) if ran else dig
+def _combined(dig: float, av: float, measured: bool) -> float:
+    return (0.5 * dig + 0.5 * av) if measured else dig
 
 
 def assemble(con) -> int:
@@ -33,9 +42,9 @@ def assemble(con) -> int:
     demand_mod.populate_demand(con)
     dem = demand_mod.demand_scores(con)
     dig = scoring.digital_scores(con)
-    ai = ai_sweep.ai_visibility_scores(con)
+    m = _measured_ai(con)
+    ai, measured = m["ai"], m["measured"]
     inv = scoring.investment_tiers(con)
-    ran = _sweep_ran(con)
     now = datetime.now(timezone.utc).isoformat()
 
     con.execute("DELETE FROM scores")
@@ -43,7 +52,7 @@ def assemble(con) -> int:
         d = dem[oid]
         dg = dig.get(oid, 0.0)
         av = ai.get(oid, 0.0)
-        combined = _combined(dg, av, ran)
+        combined = _combined(dg, av, oid in measured)
         opportunity = round(d * (1 - combined / 100), 1)
         con.execute(
             """INSERT INTO scores
@@ -55,31 +64,41 @@ def assemble(con) -> int:
     return len(dem)
 
 
-def prospect_list(con, n: int = 25) -> list[dict]:
-    """top prospects by opportunity, sweet-spot flagged, tier as tiebreaker."""
-    rows = con.execute(
-        """SELECT o.id, o.name, o.subcategory, o.region, o.municipality,
-                  s.demand_score, s.digital_score, s.ai_visibility_score,
-                  s.investment_tier, s.opportunity_score,
-                  COALESCE(v.status,'unverified') AS verification
-           FROM scores s JOIN operators o ON o.id = s.operator_id
-           LEFT JOIN verification v ON v.operator_id = o.id
-           ORDER BY s.opportunity_score DESC, s.investment_tier DESC
-           LIMIT ?""", (n,)).fetchall()
-    ran = _sweep_ran(con)
+def _annotate(rows: list, measured: set) -> list[dict]:
     out = []
     for r in rows:
         r = dict(r)
-        combined = _combined(r["digital_score"], r["ai_visibility_score"], ran)
+        combined = _combined(r["digital_score"], r["ai_visibility_score"],
+                             r["id"] in measured)
         r["combined_visibility"] = round(combined, 1)
         r["sweet_spot"] = SWEET_LOW <= combined <= SWEET_HIGH
+        r["ai_measured"] = r["id"] in measured
         out.append(r)
     return out
 
 
+def prospect_list(con, n: int = 25) -> list[dict]:
+    """top prospects by opportunity. closed operators are excluded — a dead
+    venue is not a sales prospect."""
+    measured = _measured_ai(con)["measured"]
+    rows = con.execute(
+        """SELECT o.id, o.name, o.subcategory, o.region, o.municipality,
+                  s.demand_score, s.digital_score, s.ai_visibility_score,
+                  s.investment_tier, s.opportunity_score,
+                  COALESCE(v.status,'unverified') AS verification,
+                  oi.digital_quality, oi.ai_status, oi.note
+           FROM scores s JOIN operators o ON o.id = s.operator_id
+           LEFT JOIN verification v ON v.operator_id = o.id
+           LEFT JOIN operator_intel oi ON oi.operator_id = o.id
+           WHERE COALESCE(v.status,'unverified') != 'closed'
+           ORDER BY s.opportunity_score DESC, s.investment_tier DESC
+           LIMIT ?""", (n,)).fetchall()
+    return _annotate(rows, measured)
+
+
 def operators_geo(con) -> list[dict]:
     """all scored operators with coords — for the map layer (m7)."""
-    ran = _sweep_ran(con)
+    measured = _measured_ai(con)["measured"]
     rows = con.execute(
         """SELECT o.id, o.business_id, o.name, o.subcategory, o.region, o.municipality,
                   o.lat, o.lng, s.opportunity_score, s.demand_score,
@@ -88,28 +107,26 @@ def operators_geo(con) -> list[dict]:
            FROM scores s JOIN operators o ON o.id = s.operator_id
            LEFT JOIN verification v ON v.operator_id = o.id
            WHERE o.lat IS NOT NULL""").fetchall()
-    out = []
-    for r in rows:
-        r = dict(r)
-        combined = _combined(r["digital_score"], r["ai_visibility_score"], ran)
-        r["combined_visibility"] = round(combined, 1)
-        r["sweet_spot"] = SWEET_LOW <= combined <= SWEET_HIGH
-        out.append(r)
-    return out
+    return _annotate(rows, measured)
 
 
 def summary(con) -> dict:
-    ran = _sweep_ran(con)
-    total = sweet = invisible = 0
-    for dg, av in con.execute("SELECT digital_score, ai_visibility_score FROM scores"):
+    measured = _measured_ai(con)["measured"]
+    total = sweet = ai_visible = closed = 0
+    closed_ids = {oid for oid, in con.execute(
+        "SELECT operator_id FROM verification WHERE status='closed'")}
+    for oid, dg, av in con.execute(
+            "SELECT operator_id, digital_score, ai_visibility_score FROM scores"):
         total += 1
-        if SWEET_LOW <= _combined(dg, av, ran) <= SWEET_HIGH:
+        if oid in closed_ids:
+            closed += 1
+        if SWEET_LOW <= _combined(dg, av, oid in measured) <= SWEET_HIGH:
             sweet += 1
-        if av == 0:
-            invisible += 1
+        if oid in measured and av > 0:
+            ai_visible += 1
     return {"operators": total, "in_sweet_spot": sweet,
-            "ai_visibility_measured": ran,
-            "invisible_to_ai": invisible if ran else "not measured yet"}
+            "ai_measured": len(measured), "ai_visible": ai_visible,
+            "closed_excluded": closed}
 
 
 if __name__ == "__main__":

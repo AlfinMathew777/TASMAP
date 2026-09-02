@@ -11,19 +11,20 @@ from __future__ import annotations
 import sys
 
 from db import init_db
-from operators import select, ai_sweep, opportunity
+from operators import select, ai_sweep, opportunity, intel
 
 
 def run(with_sweep: bool = False) -> dict:
     con = init_db()
     n_ops = select.select_operators(con)          # m1
+    overlay = intel.apply_intel(con)              # observed intelligence overlay
     n_q = ai_sweep.build_query_bank(con)          # m3 bank
     sweep = {"ran": False, "reason": "skipped (pass --sweep to run)"}
     if with_sweep:
         sweep = ai_sweep.run_sweep(con)           # m3 paid sweep
     opportunity.assemble(con)                     # m2 + m4
-    result = {"operators": n_ops, "queries": n_q, "sweep": sweep,
-              "summary": opportunity.summary(con)}
+    result = {"operators": n_ops, "intel": overlay, "queries": n_q,
+              "sweep": sweep, "summary": opportunity.summary(con)}
     con.close()
     return result
 

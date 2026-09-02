@@ -238,6 +238,9 @@ CREATE TABLE IF NOT EXISTS operators (
   source TEXT,
   first_seen TEXT, last_updated TEXT
 );
+-- stable operator identity: one operator per spine business, so field
+-- verifications and intel survive pipeline re-runs (ids never churn).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_operators_business ON operators(business_id);
 CREATE TABLE IF NOT EXISTS digital_signals (
   operator_id INTEGER,
   atdw_present INTEGER DEFAULT 0, atdw_complete INTEGER DEFAULT 0,
@@ -280,6 +283,16 @@ CREATE TABLE IF NOT EXISTS verification (
 CREATE TABLE IF NOT EXISTS zone_snapshots (
   experiment_zone TEXT, business_id INTEGER, name TEXT,
   snapshot_date TEXT, digital_score INTEGER, review_count INTEGER, status TEXT
+);
+-- observed operator intelligence overlay (curated from research/, dated).
+-- ai_score set ONLY when multi-prompt tested visible; NULL = untested (never 0).
+CREATE TABLE IF NOT EXISTS operator_intel (
+  operator_id INTEGER PRIMARY KEY,
+  matched_name TEXT, ai_status TEXT, ai_score REAL,
+  digital_quality TEXT, digital_override REAL,
+  review_count INTEGER, rating REAL,
+  investment_tier INTEGER, investment_note TEXT,
+  status TEXT, socials TEXT, source TEXT, note TEXT, applied_at TEXT
 );
 """
 
