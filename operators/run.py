@@ -11,13 +11,15 @@ from __future__ import annotations
 import sys
 
 from db import init_db
-from operators import select, ai_sweep, opportunity, intel
+from operators import select, ai_sweep, opportunity, intel, online_presence
 
 
 def run(with_sweep: bool = False) -> dict:
     con = init_db()
     n_ops = select.select_operators(con)          # m1
     overlay = intel.apply_intel(con)              # observed intelligence overlay
+    presence = online_presence.apply_online_presence(con)  # verified site+socials
+    overlay["online_presence_applied"] = presence["applied"]
     n_q = ai_sweep.build_query_bank(con)          # m3 bank
     sweep = {"ran": False, "reason": "skipped (pass --sweep to run)"}
     if with_sweep:

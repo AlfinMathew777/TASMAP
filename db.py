@@ -292,7 +292,8 @@ CREATE TABLE IF NOT EXISTS operator_intel (
   digital_quality TEXT, digital_override REAL,
   review_count INTEGER, rating REAL,
   investment_tier INTEGER, investment_note TEXT,
-  status TEXT, socials TEXT, source TEXT, note TEXT, applied_at TEXT
+  status TEXT, socials TEXT, source TEXT, note TEXT, applied_at TEXT,
+  website TEXT, online_presence TEXT
 );
 """
 
@@ -302,6 +303,11 @@ def init_db(db_path=None):
     con = connect(db_path)
     con.executescript(SCHEMA)
     con.executescript(OPERATOR_SCHEMA)
+    # operator_intel migrations (columns added after first release)
+    oi_cols = [r[1] for r in con.execute("PRAGMA table_info(operator_intel)")]
+    for col, decl in [("website", "TEXT"), ("online_presence", "TEXT")]:
+        if oi_cols and col not in oi_cols:
+            con.execute(f"ALTER TABLE operator_intel ADD COLUMN {col} {decl}")
     # migrations for DBs created before these columns existed
     cols = [r[1] for r in con.execute("PRAGMA table_info(oracle_predictions)")]
     if "business_id" not in cols:

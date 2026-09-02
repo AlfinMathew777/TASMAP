@@ -3,17 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<meta name="theme-color" content="#0c1418">
+<meta name="theme-color" content="#090d12">
 <title>TasMap · Prospect Verification</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet">
 <style>
-:root { --bg:#0c1418; --card:#16252d; --line:#24363f; --ink:#e8f0ee;
-  --dim:#93a8a4; --moss:#7fb069; --amber:#f4a259; --red:#e4572e; --sea:#3d8ea9; }
+:root { --bg:#090d12; --card:#121b23; --line:rgba(255,255,255,0.08); --ink:#eef3f2;
+  --dim:#90a3a8; --moss:#8bcf6f; --amber:#f8b562; --red:#f2664a; --sea:#57b8d6;
+  --mono:"IBM Plex Mono",monospace; }
 * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
 body { background:var(--bg); color:var(--ink);
-  font-family:"Segoe UI",system-ui,sans-serif; padding-bottom:40px; }
+  font-family:"Inter",system-ui,sans-serif; -webkit-font-smoothing:antialiased; padding-bottom:40px; }
 header { position:sticky; top:0; z-index:5; background:var(--bg);
   padding:14px 16px 10px; border-bottom:1px solid var(--line); }
-h1 { font-family:Cambria,Georgia,serif; font-size:20px; letter-spacing:1px; }
+h1 { font-family:"Fraunces",Georgia,serif; font-size:21px; font-weight:600; letter-spacing:-0.3px; }
 h1 span { color:var(--moss); }
 .progress { font-size:12px; color:var(--dim); margin-top:3px; }
 .task { background:var(--card); border:1px solid var(--line); border-radius:14px;
@@ -23,7 +26,7 @@ h1 span { color:var(--moss); }
 .scores { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
 .chip { font-size:11px; padding:3px 9px; border-radius:10px; background:#0d1a20;
   border:1px solid var(--line); color:var(--dim); }
-.chip b { color:var(--ink); }
+.chip b { color:var(--ink); font-family:var(--mono); }
 .chip.opp { border-color:var(--amber); } .chip.opp b { color:var(--amber); }
 .chip.sweet { border-color:var(--moss); color:var(--moss); }
 .contact { font-size:12.5px; margin-top:8px; }

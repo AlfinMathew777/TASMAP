@@ -191,6 +191,9 @@ TOWN_REGION = {
     "cradle mountain": "North West", "wynyard": "North West", "burnie": "North West",
     "sheffield": "North West", "devonport": "North West",
     "derwent bridge": "South",           # spine files it under Rural Midlands
+    "orford": "East Coast", "grindelwald": "North", "huntingfield": "South",
+    "port arthur": "South", "brighton": "South", "taranna": "South",
+    "prospect vale": "North",
 }
 
 # composite spine suburbs (e.g. "Battery Point / Salamanca") defeat a plain
