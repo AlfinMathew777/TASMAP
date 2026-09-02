@@ -222,6 +222,7 @@ def _load_index(con) -> dict:
                FROM businesses WHERE name IS NOT NULL AND lat IS NOT NULL"""):
         d = dict(r)
         d["_nn"] = _norm(d["name"])
+        d["_tok"] = {w for w in d["_nn"].split() if len(w) >= 4}
         reg = REGION_MAP.get(d["region"], d["region"])
         by_region.setdefault(reg, []).append(d)
     return by_region
@@ -236,10 +237,14 @@ def _match_business(index: dict, name: str, town: str) -> Optional[dict]:
     region = TOWN_REGION.get(_norm(town))
     rows = index.get(region, []) if region else [r for rs in index.values() for r in rs]
     town_n = _norm(town)
+    q_tok = {w for w in nn.split() if len(w) >= 4}
     best, best_eff, best_ok = None, 0.0, False
     for r in rows:
         rn = r["_nn"]
         if len(rn) < 4:
+            continue
+        # cheap prefilter: skip candidates with no shared 4+ char word and no substring
+        if not (nn in rn or rn in nn) and q_tok and not (q_tok & r.get("_tok", set())):
             continue
         base = SequenceMatcher(None, nn, rn).ratio()
         # distinctive substring (>=6 chars shared) floors an exact-token match at 0.90
