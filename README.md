@@ -1,8 +1,8 @@
 # TasMap — the brain for Tasmania's economy
 
-Working MVP of the TasMap founder-clarity vision: **one living map of the island**,
-starting exactly where the deck says to start — one city (Hobart), proven completely,
-before widening.
+**One living map of the island** — every Tasmanian business scored on digital
+visibility, with a sourced visitor-economy intelligence stack and a
+field-verifiable tourism-prospect layer on top. Started in Hobart; now statewide.
 
 ## What it does
 
@@ -19,18 +19,33 @@ before widening.
 - **The Moat** (slide 8): everything lands in `tasmap.db` — clean, structured,
   queryable data about Tasmania's economy.
 
-## Real numbers (statewide seed)
+## Real numbers (statewide)
 
-- **4,427 real businesses mapped across all of Tasmania** — nine regions:
-  Greater Hobart (1,761), North West (1,035), Launceston & North (954),
-  East Coast, Huon & Channel, Midlands & Highlands, West Coast,
-  Bass Strait Islands, South East
-- **77% have no website** — the deck's "they're invisible" claim, measured
-  (86% in the North West and West Coast)
-- 664 sector-level patterns found by the engine
-- Drill-down is now the full deck hierarchy:
+- **~23,868 real businesses mapped across all of Tasmania** (OpenStreetMap +
+  Overture Maps), across nine regions from Greater Hobart to the Bass Strait
+  Islands. ~41% linked to the national ABN register.
+- **Digital-visibility scored** 0–100 (v2.1.0) with TEACH/BUILD/GROW ladder;
+  opening-hours credit if the business lists its own hours **or** is Google-listed.
+- **844 sector-level patterns** found by the engine.
+- Drill-down is the full hierarchy:
   Island → Region → Town → Street → Business (`towns.py` gazetteer assigns
-  every business to its nearest town; inner Hobart keeps suburb precision)
+  every business to its nearest town; inner Hobart keeps suburb precision).
+
+On top of the map sit four intelligence layers built from **named, dated public
+sources** (all in `research/`, none invented):
+
+1. **Sourced facts** (`tas_facts.py`, `SOURCES` view) — 76 official Tasmanian
+   visitor-economy figures, each with source/period/URL and a verified/partial/
+   **unknown** status. UNKNOWNs are kept blank, never guessed.
+2. **Ecosystem model** (`ecosystem.py`, `ECOSYSTEM` view) — a 104-node /
+   401-edge visitor-economy graph with a shock simulator, cascade analysis and
+   hidden-dependency finder, running on the sourced constants (real ALOS 9.2,
+   ASPV $2,700, TSA Table-9 spend shares).
+3. **Scored operator layer** (`operators/`) — a field-verifiable prospect
+   dataset (below).
+4. **Operator intelligence** — observed AI/web visibility, scraped site
+   quality, named closures, grant/DA investment, and verified official
+   websites + socials, merged onto the operators.
 
 ## DomesdayOS layer (the moat)
 
@@ -66,6 +81,58 @@ The blueprint's core patterns, implemented:
 - **Council dashboard** (`COUNCIL` button): moat metrics — coverage %,
   freshness %, verified-in-SLA %, queue depth, claims — plus per-region
   table and one-click CSV export (`/api/export/businesses.csv`).
+
+## The scored operator layer (`operators/`)
+
+A field-verifiable, four-score dataset of ~500 real Tasmanian **tourism**
+operators (accommodation / experiences / food & drink), selected from the
+business spine and scored on the two things that actually predict a sale:
+*is demand flowing past this operator*, and *can it be found*.
+
+- **Demand** — from real TVS regional visitors + nights (municipality-grain
+  spend is unpublished, so nights are used as a labelled proxy) + attraction
+  proximity.
+- **Digital presence** — the engine visibility score, corrected by observed
+  site quality (a dead/mill/absent site overrides it down).
+- **AI Visibility Index** (the differentiator, `ai_sweep.py`) — asks 60
+  region × category traveller prompts to an AI assistant via the Anthropic
+  API and records whether each operator is named. Key-gated on
+  `ANTHROPIC_API_KEY`: no key, no spend, and AI stays *unmeasured* — never a
+  fake 0. An operator scores 0 only after a real multi-prompt test.
+- **Investment intent** (tiers 0–3) — active socials, plus named EV-grant /
+  DA / grant recipients from the research.
+- **Opportunity** = `demand × (1 − combined_visibility)`. High demand + low
+  visibility = prospect. Verified-visible operators correctly drop out;
+  confirmed closures leave the list entirely.
+
+Run it: `python -m operators.run` (add `--sweep` once a key is set). It writes
+the `operators`, `scores`, `verification` and `operator_intel` tables and
+serves `/api/prospects` and `/api/operators_geo` (the **◎ tourism prospects**
+map layer). A mobile queue at **`/field-prospects.html`** lets you verify the
+top prospects one-tap (Operating / Closed / Duplicate), ordered by opportunity.
+
+A month-guarded **natural-experiment baseline** (`operators/zones.py`) snapshots
+the Northern Midlands irrigation corridor into `zone_snapshots` — an append-only
+"before" the daily task extends monthly, capturing the corridor ahead of the
+2026–27 water rollout.
+
+### Operator intelligence (observed, from `research/`)
+
+`operators/intel.py` + `operators/online_presence.py` merge dated public
+research onto the operators, region-guarded so a name can never match the wrong
+town/region:
+
+- **Live AI/web visibility** — who Gemini/ChatGPT/Google/Discover Tasmania
+  actually name on traveller prompts.
+- **Scraped site quality** — verified none / mill / 404 / moderate per operator.
+- **Named 2025–26 closures** — set `closed`, excluded from prospects and the map.
+- **Investment** — grant/DA tiers.
+- **Verified online presence** — 52 flagship majors + 557 operators with
+  confirmed official websites and social accounts (YES / PARTIAL), which fill
+  in websites and lower the opportunity of anyone already well-presented.
+
+The discipline throughout: **never invent**. Untested ≠ invisible; UNKNOWN stays
+UNKNOWN; matches are region-guarded to avoid cross-town contamination.
 
 ## Web enrichment (own-site facts, no third-party scraping)
 
@@ -217,33 +284,47 @@ Get-ScheduledTaskInfo -TaskName "TasMap Daily Update"   # last/next run
 ## Run it
 
 ```bash
-python seed_osm.py     # fetch + score live OpenStreetMap data (needs internet)
-python -m oracle.run   # watch signals + tax, run analysts, store predictions
-python server.py       # -> http://localhost:8765  (MAP / ORACLE toggle top-left)
+python seed_osm.py        # OpenStreetMap ingest (needs internet)
+python seed_overture.py   # Overture Places ingest (needs D:\pylibs\duckdb) -> ~23k
+python -m oracle.run      # watch signals + tax, run analysts, store predictions
+python -m operators.run   # build the scored operator / prospect layer
+python server.py          # -> http://localhost:8765
 ```
 
-Zero dependencies — Python stdlib + SQLite only. Frontend uses Leaflet from CDN.
+Core is Python **stdlib + SQLite** only (the AI sweep calls the Anthropic API via
+`urllib`; the Overture ingest and deck generator use libraries installed to a
+side dir `D:\pylibs`). Frontend uses Leaflet + Google Fonts from CDN and a
+keyless **Esri Dark Gray** basemap.
 
 ## Tests
 
 ```bash
-python -m unittest discover tests
+python -m pytest -q       # 158 tests, must stay green
 ```
 
 ## Structure
 
-| File | Role |
+| Path | Role |
 |---|---|
-| `db.py` | schema + connections (`tasmap.db`) |
-| `engine.py` | pure scoring, ladder stages, pattern finding, lens aggregation |
-| `seed_osm.py` | Overpass API ingest (watch + collect) |
+| `db.py` | all schema + connections (`tasmap.db`) |
+| `engine.py` / `domesday.py` | scoring, ladder, patterns, opportunity/freshness |
+| `seed_osm.py` / `seed_overture.py` | business-spine ingest |
+| `abr_*.py` / `abn_match.py` | ABN register spine + linkage |
+| `tas_facts.py` | 76 sourced official figures (`/api/facts`, SOURCES view) |
+| `ecosystem.py` | visitor-economy graph + shock simulator (ECOSYSTEM view) |
+| `operators/` | scored operator layer: select · demand · scoring · ai_sweep · opportunity · verify · zones · **intel · online_presence** |
+| `oracle/` | signals → analyst agents → predictions (proof loop) |
+| `research/` | the dated public sources behind every sourced number |
 | `server.py` | stdlib HTTP server: static frontend + JSON API |
-| `static/` | the living map UI (Leaflet, dark map-room theme) |
-| `tests/` | engine unit tests |
+| `static/` | the UI — Inter / IBM Plex Mono / Space Grotesk, world-class dark theme |
+| `tests/` | unit tests (158) |
 
-## Next steps (the deck's roadmap)
+## Where it stands / next
 
-1. **People lens**: ingest ABS census data per suburb.
-2. **Widen the watch**: Google reviews, business register (ABR), socials.
-3. **Proof loop** (slide 12): track before/after metrics for the first client.
-4. ~~Widen geography~~ — done: the map now covers the whole state.
+1. **Run the AI sweep** — `export ANTHROPIC_API_KEY=… && python -m operators.run --sweep`
+   to turn the AI Visibility Index from *unmeasured* into live scores.
+2. **Google Places backfill** — completes the full digital rubric (GBP photos,
+   reviews, booking) with your own Places key. No scraping.
+3. **Field verification** — walk the top prospects via `/field-prospects.html`.
+4. The ecosystem model's ~247 "partial" questions activate with mobility +
+   transaction feeds (see `ecosystem_questions.py`).
