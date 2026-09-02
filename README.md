@@ -134,6 +134,32 @@ town/region:
 The discipline throughout: **never invent**. Untested ≠ invisible; UNKNOWN stays
 UNKNOWN; matches are region-guarded to avoid cross-town contamination.
 
+### Collectors — TasMap gathers this itself (`operators/collect.py`)
+
+So the intelligence layer stays fresh without hand-fed CSVs, TasMap wraps the
+same tools the research used, inside the same firm rules (own-site + public
+index only, robots.txt honoured, polite delay, **no Google/booking scraping**):
+
+- **[Scrapling](https://github.com/D4Vinci/Scrapling)** — fetches an operator's
+  **own** website (chrome-impersonating), extracting HTTP status, socials, and
+  review counts **only** from the page's own JSON-LD `aggregateRating` (never
+  invented). Falls back to `urllib` if Scrapling isn't installed.
+- **[Agent-Reach](https://github.com/Panniantong/Agent-Reach) / yt-dlp** —
+  public YouTube search for an operator's social reach (dedicated hits + views),
+  no login.
+- **[Sherlock](https://github.com/sherlock-project/sherlock)** — optional
+  username OSINT to confirm an operator's own public handles across platforms
+  (import-guarded; absent = graceful no-op).
+
+Every tool is import-guarded and loaded from the `D:\pylibs` side-dir only when
+used — importing the module stays side-effect-free. Install once:
+
+```powershell
+python -m pip install --target=D:\pylibs "scrapling[fetchers]" yt-dlp
+python -m operators.collect            # own-site pass (30/day also runs in the daily task)
+python -m operators.collect --reach    # + public YouTube reach
+```
+
 ## Web enrichment (own-site facts, no third-party scraping)
 
 `enrich.py` reads each business's **own website** (robots.txt honoured, one

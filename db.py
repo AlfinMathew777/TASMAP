@@ -305,7 +305,8 @@ def init_db(db_path=None):
     con.executescript(OPERATOR_SCHEMA)
     # operator_intel migrations (columns added after first release)
     oi_cols = [r[1] for r in con.execute("PRAGMA table_info(operator_intel)")]
-    for col, decl in [("website", "TEXT"), ("online_presence", "TEXT")]:
+    for col, decl in [("website", "TEXT"), ("online_presence", "TEXT"),
+                      ("social_reach", "INTEGER"), ("collected_at", "TEXT")]:
         if oi_cols and col not in oi_cols:
             con.execute(f"ALTER TABLE operator_intel ADD COLUMN {col} {decl}")
     # migrations for DBs created before these columns existed

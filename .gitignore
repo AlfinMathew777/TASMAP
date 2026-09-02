@@ -24,3 +24,6 @@ Thumbs.db
 # The self-download zip (a full copy of this repo) and generated deck
 static/TasMap_Full_System.zip
 TasMap_Full_System.zip
+
+# stray pip --target mistakes
+pylibs/

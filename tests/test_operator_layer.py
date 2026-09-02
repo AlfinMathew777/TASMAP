@@ -74,5 +74,28 @@ class TestIntelOverlay(unittest.TestCase):
                 self.assertIsNone(it.ai_score)
 
 
+class TestCollectors(unittest.TestCase):
+    def test_reviews_only_from_jsonld_aggregaterating(self):
+        from operators.collect import _extract_reviews
+        html = ('<script type="application/ld+json">'
+                '{"@type":"Restaurant","aggregateRating":'
+                '{"@type":"AggregateRating","ratingValue":"4.4","reviewCount":"842"}}</script>')
+        self.assertEqual(_extract_reviews(html), (842, 4.4))
+
+    def test_no_reviews_invented_without_jsonld(self):
+        from operators.collect import _extract_reviews
+        self.assertEqual(_extract_reviews("<p>4.8 stars from 101 reviews</p>"), (None, None))
+
+    def test_extract_socials(self):
+        from operators.collect import _extract_socials
+        got = _extract_socials('<a href="https://instagram.com/larkdistillery">ig</a>')
+        self.assertEqual(got.get("instagram"), "https://www.instagram.com/larkdistillery")
+
+    def test_quality_from_status(self):
+        from operators.collect import _quality
+        self.assertEqual(_quality(404, ""), "404")
+        self.assertEqual(_quality(-1, ""), "robots")
+
+
 if __name__ == "__main__":
     unittest.main()
