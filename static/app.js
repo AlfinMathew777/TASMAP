@@ -31,9 +31,15 @@ function stageColor(stage) {
 function initMap() {
   map = L.map("map", { zoomControl: true, preferCanvas: true })
     .setView(ISLAND_VIEW.center, ISLAND_VIEW.zoom);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 19,
+  // Esri World Dark Gray Canvas — keyless dark basemap (base + labels).
+  // native tiles to z16; Leaflet upscales beyond for deep street drilling.
+  const esri = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
+  const esriAttr = '&copy; <a href="https://www.esri.com">Esri</a> &copy; OpenStreetMap';
+  L.tileLayer(esri + "/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+    attribution: esriAttr, maxNativeZoom: 16, maxZoom: 19,
+  }).addTo(map);
+  L.tileLayer(esri + "/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+    maxNativeZoom: 16, maxZoom: 19, pane: "overlayPane",
   }).addTo(map);
   markerLayer = L.layerGroup().addTo(map);
 }
