@@ -52,6 +52,7 @@ Zero pip installs for the core app. Two optional pieces use libraries kept in
 | `report.py`,`audit.py`,`digest.py` | printable town/sector briefs, shareable owner audit, weekly digest |
 | `observations.py` | Tas Darshan field observations (car counts, for-lease, etc.) |
 | `backup.py`,`tunnel.py`,`tunnel_keeper.py` | nightly DB backup, tunnels |
+| `data_fabric.py` | source registry, refresh ledger, source health and entity-connection coverage |
 
 ## Frontend (`static/`)
 `index.html` + `app.js` + `style.css` — the map with views (MAP/ORACLE/COUNCIL/

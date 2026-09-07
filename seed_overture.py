@@ -213,7 +213,22 @@ def find_match(index, place):
 import json  # noqa: E402
 
 
-def seed(bbox=TAS_BBOX, label="statewide"):
+def release_is_current(con):
+    """Whether the current database already contains this Overture release."""
+    row = con.execute("SELECT value FROM meta WHERE key='overture_release'").fetchone()
+    return bool(row and row["value"] == OVERTURE_RELEASE)
+
+
+def seed(bbox=TAS_BBOX, label="statewide", force=False):
+    # The release is hard-coded and changes monthly. Re-reading identical
+    # GeoParquet every day adds cost, latency and duplicate-source noise with
+    # no new information. A release bump or --force remains an explicit refresh.
+    con = init_db()
+    if bbox == TAS_BBOX and not force and release_is_current(con):
+        print(f"Overture Places {OVERTURE_RELEASE} already ingested — skipping unchanged release")
+        con.close()
+        return {"skipped": True, "release": OVERTURE_RELEASE}
+    con.close()
     print(f"Fetching Overture Places ({label}, release {OVERTURE_RELEASE}) ...")
     places = fetch_overture(bbox)
     print(f"  {len(places)} confident commercial places returned")
@@ -283,16 +298,23 @@ def seed(bbox=TAS_BBOX, label="statewide"):
     con.execute(
         "INSERT INTO meta (key, value) VALUES ('last_overture', datetime('now','localtime')) "
         "ON CONFLICT(key) DO UPDATE SET value=datetime('now','localtime')")
+    if bbox == TAS_BBOX:
+        con.execute(
+            "INSERT INTO meta (key, value) VALUES ('overture_release', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (OVERTURE_RELEASE,))
     con.commit()
     print(f"INSERTED {inserted} net-new · ENRICHED {enriched} existing · "
           f"skipped {skipped} (already complete)")
     total = rescore_all(con)
     print(f"rescored {total} businesses total")
     con.close()
+    return {"skipped": False, "inserted": inserted, "enriched": enriched,
+            "release": OVERTURE_RELEASE}
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "hobart":
-        seed(HOBART_BBOX, "Greater Hobart")
+    args = set(sys.argv[1:])
+    if "hobart" in args:
+        seed(HOBART_BBOX, "Greater Hobart", force="--force" in args)
     else:
-        seed()
+        seed(force="--force" in args)

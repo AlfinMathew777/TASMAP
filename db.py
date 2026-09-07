@@ -45,6 +45,32 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT NOT NULL
 );
 
+-- Data-fabric control plane. The business tables hold facts; these tables say
+-- which source produced them, when it last ran, and whether the pipeline is
+-- still trustworthy. This keeps new Tasmanian datasets interoperable rather
+-- than becoming isolated one-off scripts.
+CREATE TABLE IF NOT EXISTS data_sources (
+    source TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    domain TEXT NOT NULL,          -- place | identity | people | signal | field
+    cadence_hours INTEGER NOT NULL,
+    description TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS data_source_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    started_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    finished_at TEXT,
+    status TEXT NOT NULL,          -- running | succeeded | failed | skipped
+    detail TEXT,
+    FOREIGN KEY(source) REFERENCES data_sources(source)
+);
+CREATE INDEX IF NOT EXISTS idx_source_runs_latest
+    ON data_source_runs(source, id DESC);
+
 -- CRM-lite (blueprint FR-27): current stage + append-only history.
 -- Won/lost outcomes become training signal for spend-propensity scoring.
 CREATE TABLE IF NOT EXISTS crm_status (
@@ -169,6 +195,21 @@ CREATE TABLE IF NOT EXISTS provenance (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_prov_biz ON provenance(business_id);
+
+-- Short-lived cache for content returned by the official Google Places API.
+-- Google place IDs may be retained, but Places content is deleted after its
+-- 30-day permitted cache window. Do not use this table as a historical feed.
+CREATE TABLE IF NOT EXISTS google_places_cache (
+    business_id INTEGER PRIMARY KEY,
+    place_id TEXT NOT NULL,
+    opening_hours TEXT,
+    rating REAL,
+    review_count INTEGER,
+    fetched_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    match_confidence REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_google_places_expiry ON google_places_cache(expires_at);
 
 CREATE TABLE IF NOT EXISTS verification_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -336,6 +377,9 @@ def init_db(db_path=None):
         ("hours_on_google", "INTEGER"),      # 1 = Google lists hours (operator-checked)
         ("google_status", "TEXT"),           # the dated status snapshot
         ("google_checked", "TEXT"),          # date the operator read it off Google
+        ("google_place_id", "TEXT"),          # exempt from Places content cache limits
+        ("google_source", "TEXT"),            # google_manual | google_places_api
+        ("google_expires_at", "TEXT"),        # clear API-derived status at expiry
     ]:
         if col not in cols:
             con.execute(f"ALTER TABLE businesses ADD COLUMN {col} {decl}")

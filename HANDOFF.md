@@ -21,8 +21,9 @@ SQLite + Leaflet (CDN)** — no build step, no web framework, no ORM.
   - `lxml`, `defusedxml` → the pptx deck generator only
   Install if missing: `pip install --target D:\pylibs duckdb lxml defusedxml`
 - **No scraping of Google/booking sites** — this is a firm product rule
-  (the moat is lawful/verified data). Google hours/reviews may only come via
-  the official **Google Places API with the user's own key** (not yet added).
+  (the moat is lawful/verified data). Google hours/reviews only come via the
+  official **Google Places API** with the operator's own key. The key is read
+  from `GOOGLE_MAPS_API_KEY`, never from the repository or database.
 - `tasmap.db`, `abr_cache/`, `.cache_*`, `backups/` are **gitignored**
   (regenerable + the DB holds a `field_key` secret). A cloned repo has code
   but no data — regenerate with the seed scripts below.
@@ -93,13 +94,22 @@ python -c "from db import init_db; from engine import rescore_all; rescore_all(i
   untested stays UNKNOWN, never 0), investment, and closure status. Closed
   operators leave the prospect queue & map. Operator ids are now stable
   (UPSERT on business_id) so field verifications survive pipeline re-runs.
-- 158 tests green. Pushed to https://github.com/AlfinMathew777/TASMAP
+- Official Google Places API (New) refresh: strict business matching, 25-record
+  cap, 30-day cache expiry, and score refresh only while hours data is current.
+- Data hygiene: current Oracle analysis uses a 30-day, de-duplicated evidence
+  window; old signals expire after 120 days; unchanged Overture releases skip
+  their expensive daily re-ingest.
+- Tasmania data fabric: source registry + run ledger, `/api/data_health`, and
+  Council visibility into source freshness plus ABR/contact/context/provenance/
+  field-verification connection coverage.
+- Test count is verified before every commit. Pushed to
+  https://github.com/AlfinMathew777/TASMAP
 
 ## 7. Where we STOPPED / what to do next (priority order)
-1. **Google Places API integration** — the #1 unlock. User must create a free
-   API key (console.cloud.google.com). Then add `google_places.py` to fetch
-   hours + rating + review_count per business within ToS, feed into scoring.
-   This is the lawful path to hours/engagement for most businesses. NOT scraping.
+1. **Configure Google Places API** — create an API key in Google Cloud, enable
+   Places API (New), set `GOOGLE_MAPS_API_KEY`, then run
+   `python google_places.py --limit 25`. The integration is built; this is the
+   lawful path to current hours/engagement for most businesses. NOT scraping.
 2. **Pitch page & deck still show pre-Overture numbers** (4,427 / 68%). Refresh
    `static/pitch.html` and the deck to the current 23,868 / ~41% ABN coverage.
 3. **The ecosystem model's 247 "partial" questions** become "live" with two

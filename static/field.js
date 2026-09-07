@@ -8,6 +8,15 @@ let debounceTimer = null;
 
 function fieldKey() { return localStorage.getItem("tasmap_field_key") || ""; }
 
+async function jsonResponse(res) {
+  const raw = await res.text();
+  let out;
+  try { out = JSON.parse(raw); }
+  catch (_) { throw new Error(`Server returned an unexpected response (${res.status})`); }
+  if (!res.ok || !out.success) throw new Error(out.error || `Request failed (${res.status})`);
+  return out.data;
+}
+
 async function ensureKey() {
   if (fieldKey()) return;
   try {
@@ -32,26 +41,30 @@ function saveKey() {
 }
 
 async function api(path) {
-  const res = await fetch(path);
-  const out = await res.json();
-  if (!out.success) throw new Error(out.error || "API error");
-  return out.data;
+  try { return await jsonResponse(await fetch(path)); }
+  catch (err) {
+    if (err instanceof TypeError) throw new Error("Cannot reach TasMap — check the connection");
+    throw err;
+  }
 }
 
 async function post(path, body) {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Field-Key": fieldKey() },
-    body: JSON.stringify(body),
-  });
-  const out = await res.json();
+  let res;
+  try {
+    res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Field-Key": fieldKey() },
+      body: JSON.stringify(body),
+    });
+  } catch (_) {
+    throw new Error("Cannot reach TasMap — check the connection");
+  }
   if (res.status === 401) {
     localStorage.removeItem("tasmap_field_key");
     $("gate").classList.add("open");
     throw new Error("key rejected — re-enter it");
   }
-  if (!out.success) throw new Error(out.error || "request failed");
-  return out.data;
+  return jsonResponse(res);
 }
 
 function toast(msg) {

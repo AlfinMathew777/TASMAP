@@ -7,6 +7,8 @@ the window to sell there is closing").
 
 Run:  python snapshots.py    (also runs inside the daily pipeline)
 """
+from datetime import date
+
 from db import init_db
 
 METRICS_SQL = {
@@ -64,7 +66,10 @@ def trends(con, min_days=2):
     if len(dates) < min_days:
         return []
     first, last = dates[0], dates[-1]
-    span_days = max(1, (len(dates) - 1))
+    # Snapshot runs can be missed (offline machine, failed source). Report the
+    # real elapsed time, not merely the number of rows, or a sparse history
+    # makes a gentle change look like a sudden trend.
+    span_days = max(1, (date.fromisoformat(last) - date.fromisoformat(first)).days)
     out = []
     rows = con.execute(
         """SELECT a.scope, a.metric, a.value AS old_v, b.value AS new_v
@@ -80,7 +85,7 @@ def trends(con, min_days=2):
                 "old": r["old_v"], "new": r["new_v"], "delta": round(delta, 1),
                 "days": span_days,
                 "signal": (f"{r['scope']}: invisibility moved "
-                           f"{r['old_v']}% → {r['new_v']}% over {span_days} snapshot(s) — {direction}."),
+                           f"{r['old_v']}% → {r['new_v']}% over {span_days} days — {direction}."),
             })
         elif r["metric"] == "businesses" and abs(delta) >= 5:
             direction = "growing" if delta > 0 else "shrinking"
@@ -89,7 +94,7 @@ def trends(con, min_days=2):
                 "old": r["old_v"], "new": r["new_v"], "delta": round(delta),
                 "days": span_days,
                 "signal": (f"{r['scope']}: {abs(round(delta))} businesses "
-                           f"{'appeared' if delta > 0 else 'disappeared'} over {span_days} snapshot(s) — {direction}."),
+                           f"{'appeared' if delta > 0 else 'disappeared'} over {span_days} days — {direction}."),
             })
     return sorted(out, key=lambda t: -abs(t["delta"]))
 

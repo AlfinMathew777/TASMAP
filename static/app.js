@@ -16,11 +16,21 @@ let map, markerLayer, islandCache = null, patternsCache = null;
 
 const $ = (id) => document.getElementById(id);
 
-async function api(path) {
-  const res = await fetch(path);
-  const body = await res.json();
-  if (!body.success) throw new Error(body.error || "API error");
+async function jsonResponse(res) {
+  const raw = await res.text();
+  let body;
+  try { body = JSON.parse(raw); }
+  catch (_) { throw new Error(`Server returned an unexpected response (${res.status})`); }
+  if (!res.ok || !body.success) throw new Error(body.error || `Request failed (${res.status})`);
   return body.data;
+}
+
+async function api(path) {
+  try { return await jsonResponse(await fetch(path)); }
+  catch (err) {
+    if (err instanceof TypeError) throw new Error("Cannot reach TasMap — check the server connection");
+    throw err;
+  }
 }
 
 function stageColor(stage) {
@@ -916,11 +926,13 @@ async function openBusiness(id) {
 }
 
 async function postJSON(path, body) {
-  const res = await fetch(path, { method: "POST",
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const out = await res.json();
-  if (!out.success) throw new Error(out.error || "request failed");
-  return out.data;
+  try {
+    return await jsonResponse(await fetch(path, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  } catch (err) {
+    if (err instanceof TypeError) throw new Error("Cannot reach TasMap — check the server connection");
+    throw err;
+  }
 }
 
 async function markVerified(id) {
@@ -1432,6 +1444,19 @@ async function showCouncil() {
        <button class="act-btn ghost" onclick="reviewClaim(${c.id}, false)">Reject</button>
      </div></div>`).join("") || `<p class="dim">No pending owner claims.</p>`;
 
+  const fabric = d.fabric || { sources: [], connections: [], source_counts: {} };
+  const statusColor = { healthy: "var(--moss)", stale: "var(--amber)",
+    failed: "var(--red)", running: "var(--sea)", skipped: "var(--ink-dim)",
+    observed: "var(--sea)", not_started: "var(--ink-dim)" };
+  const sourceRows = fabric.sources.map((s) =>
+    `<tr><td><i class="dot" style="background:${statusColor[s.status] || "var(--ink-dim)"}"></i>${s.label}</td>
+       <td>${s.domain}</td><td>${s.status.replace("_", " ")}${s.detail ? ` <small style="color:var(--ink-dim)">${s.detail}</small>` : ""}</td>
+       <td>${s.last_run || "—"}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="dim">No source runs recorded yet — run the daily pipeline to populate the ledger.</td></tr>`;
+  const connectionRows = fabric.connections.map((c) =>
+    `<div class="kv"><span>${c.name} <small style="color:var(--ink-dim)">${c.description}</small></span>
+       <b>${c.pct}% <small style="color:var(--ink-dim)">${c.linked.toLocaleString()} / ${c.total.toLocaleString()}</small></b></div>`).join("");
+
   $("panel-body").innerHTML = `
     <h2 class="scope">Council Dashboard</h2>
     <div class="scope-sub">Moat metrics, scoring v${m.score_version} · <a style="color:var(--sea)" href="/methodology.html" target="_blank">public methodology ↗</a> · <a style="color:var(--sea)" href="/api/export/businesses.csv">export CSV ↓</a></div>
@@ -1445,6 +1470,10 @@ async function showCouncil() {
       <div class="kv"><span>Chain relationships mapped</span><b>${m.chain_edges.toLocaleString()}</b></div>
       <div class="kv"><span>Registered but not yet mapped (ABR)</span><b>${(m.registered_unmapped || 0).toLocaleString()}</b></div>
     </div>
+    <div class="lens"><h3><span class="n">⛓</span>Tasmania data fabric</h3>
+      <p class="dim" style="font-size:12px;margin-bottom:8px">Every source is tracked by freshness; every business becomes more valuable as identity, contact, context and field-truth links accumulate.</p>
+      ${connectionRows}
+      <table class="tax" style="margin-top:10px"><tr><th>Source</th><th>Domain</th><th>Status</th><th>Last run</th></tr>${sourceRows}</table></div>
     <div class="lens"><h3><span class="n">▦</span>Regions at a glance</h3>
       <table class="tax"><tr><th>Region</th><th>Biz</th><th>Presence</th><th>Fresh</th><th>Opp.</th><th>Invisible</th></tr>${regionRows}</table></div>
     <div class="lens"><h3><span class="n">✓</span>Verification queue — highest priority</h3>${queueRows}</div>

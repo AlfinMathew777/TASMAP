@@ -9,6 +9,8 @@ import re
 import urllib.parse
 import urllib.request
 import zipfile
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from io import BytesIO
 from xml.etree import ElementTree as ET
 
@@ -33,6 +35,7 @@ FUNDING_WORDS = ["grant", "funding", "invest", "million", "billion", "package",
                  "subsid", "support program", "rebate", "budget"]
 GROWTH_WORDS = ["grow", "expand", "boom", "record", "surge", "new jobs", "opens",
                 "hiring", "demand"]
+NEWS_MAX_AGE_DAYS = 45
 
 # Large corporates headquartered / anchored in Tasmania, for matching the
 # ATO transparency report (which has no state column).
@@ -70,7 +73,41 @@ def classify_signal(text):
     return themes
 
 
-def fetch_news(queries=None):
+def canonical_title(title):
+    """Normalise a Google News headline for deduplication.
+
+    Google RSS commonly appends the publisher after a final `` - ``.  That is
+    useful to a reader but makes one event appear as several analyst signals
+    when multiple publishers carry it.  Keep the original title for display;
+    only use this canonical form to decide whether a signal is new evidence.
+    """
+    head = re.sub(r"\s+[–—-]\s+[^–—-]{2,}$", "", (title or "").strip())
+    return re.sub(r"[^a-z0-9]+", " ", head.casefold()).strip()
+
+
+def is_recent(published, max_age_days=NEWS_MAX_AGE_DAYS, now=None):
+    """Return whether a feed date is within the usable analyst horizon.
+
+    An unparseable date is retained: dropping a potentially current official
+    item because a publisher changed date formatting is worse than keeping one
+    item.  A parsed future date is also retained to tolerate clock skew.
+    """
+    if not published:
+        return True
+    try:
+        when = parsedate_to_datetime(published)
+    except (TypeError, ValueError, IndexError):
+        try:
+            when = datetime.fromisoformat(str(published).replace("Z", "+00:00"))
+        except ValueError:
+            return True
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    return (now - when.astimezone(timezone.utc)).days <= max_age_days
+
+
+def fetch_news(queries=None, max_age_days=NEWS_MAX_AGE_DAYS):
     """Google News RSS -> list of signal dicts."""
     queries = queries or [
         "Tasmania business", "Tasmania grant funding", "Tasmania economy",
@@ -85,16 +122,25 @@ def fetch_news(queries=None):
             continue  # one dead query shouldn't kill the watch
         for item in root.iter("item"):
             title = (item.findtext("title") or "").strip()
-            if not title or title in seen:
+            published = (item.findtext("pubDate") or "").strip()
+            key = canonical_title(title)
+            if not title or not key or key in seen:
                 continue
-            seen.add(title)
+            if not is_recent(published, max_age_days):
+                continue
+            sector_hint = infer_sector(title)
+            # Unclassified headlines cannot change any sector-level outlook;
+            # retaining them only creates an ever-growing, noisy signal store.
+            if sector_hint is None:
+                continue
+            seen.add(key)
             out.append({
                 "source": "news",
                 "title": title,
                 "url": (item.findtext("link") or "").strip(),
                 "summary": None,
-                "sector_hint": infer_sector(title),
-                "published": (item.findtext("pubDate") or "").strip(),
+                "sector_hint": sector_hint,
+                "published": published,
             })
     return out
 

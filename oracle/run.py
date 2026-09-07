@@ -8,10 +8,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db import init_db  # noqa: E402
-from oracle.sources import fetch_news, fetch_grants, fetch_ato_tax  # noqa: E402
+from oracle.sources import (  # noqa: E402
+    canonical_title, fetch_news, fetch_grants, fetch_ato_tax,
+)
 from oracle.predict import (  # noqa: E402
     sector_predictions, spend_leads, hidden_opportunities, store_predictions,
 )
+
+
+SIGNAL_WINDOW_DAYS = 30
+SIGNAL_RETENTION_DAYS = 120
 
 
 def store_signals(con, signals):
@@ -24,6 +30,31 @@ def store_signals(con, signals):
         fresh += cur.rowcount
     con.commit()
     return fresh
+
+
+def active_signals(con, days=SIGNAL_WINDOW_DAYS):
+    """Current, de-duplicated evidence used by analysts.
+
+    The signals table is an audit trail, not a permanent vote multiplier.
+    Without this window, one old article is counted in every future run and
+    eventually overwhelms actual current evidence.
+    """
+    rows = [dict(row) for row in con.execute(
+        """SELECT * FROM signals WHERE created_at >= datetime('now', ?)
+           ORDER BY created_at DESC, id DESC""", (f"-{days} days",))]
+    unique = {}
+    for row in rows:
+        key = (row["source"], canonical_title(row["title"]))
+        unique.setdefault(key, row)
+    return list(unique.values())
+
+
+def prune_signals(con, days=SIGNAL_RETENTION_DAYS):
+    """Bound the audit table after evidence has aged out of use."""
+    cur = con.execute("DELETE FROM signals WHERE created_at < datetime('now', ?)",
+                      (f"-{days} days",))
+    con.commit()
+    return cur.rowcount
 
 
 def store_tax(con, year, entities):
@@ -49,7 +80,8 @@ def main():
     grants = fetch_grants()
     print(f"  news: {len(news)} items, grants/datasets: {len(grants)} items")
     fresh = store_signals(con, news + grants)
-    print(f"COLLECT: {fresh} new signals stored")
+    pruned = prune_signals(con)
+    print(f"COLLECT: {fresh} new signals stored · {pruned} expired signals pruned")
 
     if "--skip-tax" not in sys.argv:
         print("TAX: downloading ATO corporate transparency report (large file) ...")
@@ -61,7 +93,8 @@ def main():
             print(f"  WARN: tax fetch failed, continuing without it: {exc}")
 
     print("PREDICT: running analyst agents ...")
-    signals = [dict(r) for r in con.execute("SELECT * FROM signals").fetchall()]
+    signals = active_signals(con)
+    print(f"ANALYSE: {len(signals)} distinct signals from the last {SIGNAL_WINDOW_DAYS} days")
     businesses = [dict(r) for r in con.execute("SELECT * FROM businesses").fetchall()]
     if not businesses:
         print("ERROR: no businesses in the map — run seed_osm.py first", file=sys.stderr)

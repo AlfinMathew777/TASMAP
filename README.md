@@ -172,6 +172,25 @@ provenance; conflicting values queue for human review (FR-21). Google Maps
 and other third-party platforms are **not** scraped — their ToS prohibit it
 and the moat is verified data, not scraped data.
 
+## Google Places API (official, opt-in)
+
+`google_places.py` uses the official **Places API (New)**, never browser
+automation or scraping. Set a project API key in the process environment (do
+not put it in this repository or `tasmap.db`), then run a deliberately small
+refresh:
+
+```powershell
+$env:GOOGLE_MAPS_API_KEY = "your-key-for-this-shell"
+python google_places.py --limit 25
+```
+
+It searches a business by its known name and location, accepts only a safe
+name-and-distance match, and retrieves regular-hours availability, rating and
+review count using an explicit field mask. Google-derived content is stored for
+30 days only and is then deleted automatically; the stable Google place ID is
+retained. Hours availability contributes to the existing 20-point hours signal
+while fresh. No API request occurs when the key is unset.
+
 ```bash
 python enrich.py 150 known      # fast: businesses with known websites
 python enrich.py 60 discover    # slower: find missing websites
@@ -306,6 +325,20 @@ machine was asleep), running silently via `pythonw.exe`. Each run logs to
 Start-ScheduledTask -TaskName "TasMap Daily Update"     # run now
 Get-ScheduledTaskInfo -TaskName "TasMap Daily Update"   # last/next run
 ```
+
+## Tasmania data fabric
+
+TasMap treats every data feed as part of one connected system, not a collection
+of scripts. `data_fabric.py` maintains a source registry and run ledger for
+the daily pipeline; the Council dashboard shows each source's freshness and
+whether it failed, is stale, or was intentionally skipped. The same view tracks
+how many mapped businesses are connected to the ABR identity spine, contact
+facts, locality context, provenance, and field verification.
+
+The operational API is available at `/api/data_health`. This is the safe place
+to add a future source: give it a source code and cadence in `SOURCE_CATALOG`,
+record each run, preserve its raw provenance, and link it to existing entities
+only when the identity match is defensible.
 
 ## Run it
 

@@ -13,6 +13,7 @@ from urllib.parse import urlparse, parse_qs
 from db import connect
 from engine import aggregate_lenses
 import demand_rings
+import data_fabric
 import domesday
 import crm
 import routes as walk_routes
@@ -728,6 +729,7 @@ def post_field_update(con, body):
         (biz_id, "field_verify", "field visit", outcome))
     domesday.apply_scores(con)
     con.commit()
+    data_fabric.record_success(con, "field", "field verification recorded")
     return {"verified": biz_id, "outcome": outcome}
 
 
@@ -753,7 +755,13 @@ def api_council(con, params):
             c["changes"] = json.loads(c["changes"])
         except (TypeError, json.JSONDecodeError):
             c["changes"] = {}
-    return {"metrics": metrics, "regions": regions, "queue": queue, "claims": claims}
+    return {"metrics": metrics, "regions": regions, "queue": queue, "claims": claims,
+            "fabric": data_fabric.health(con)}
+
+
+def api_data_health(con, params):
+    """Public operational view of source freshness and entity connections."""
+    return data_fabric.health(con)
 
 
 CLAIMABLE_FIELDS = {"website", "phone", "email", "opening_hours"}
@@ -777,6 +785,7 @@ def post_verify(con, body):
         (biz_id, "field_verify", "record verified", outcome))
     domesday.apply_scores(con)
     con.commit()
+    data_fabric.record_success(con, "field", "dashboard verification recorded")
     return {"verified": biz_id}
 
 
@@ -843,6 +852,7 @@ ROUTES = {
     "/api/region": api_region,
     "/api/oracle": api_oracle,
     "/api/council": api_council,
+    "/api/data_health": api_data_health,
     "/api/abr_layer": api_abr_layer,
     "/api/abr_postcode": api_abr_postcode,
     "/api/field_tasks": api_field_tasks,
