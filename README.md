@@ -1,8 +1,8 @@
 # TasMap — the brain for Tasmania's economy
 
-**One living map of the island** — every Tasmanian business scored on digital
-visibility, with a sourced visitor-economy intelligence stack and a
-field-verifiable tourism-prospect layer on top. Started in Hobart; now statewide.
+Working MVP of the TasMap founder-clarity vision: **one living map of the island**,
+starting exactly where the deck says to start — one city (Hobart), proven completely,
+before widening.
 
 ## What it does
 
@@ -19,63 +19,18 @@ field-verifiable tourism-prospect layer on top. Started in Hobart; now statewide
 - **The Moat** (slide 8): everything lands in `tasmap.db` — clean, structured,
   queryable data about Tasmania's economy.
 
-## Real numbers (statewide)
+## Real numbers (statewide seed)
 
-- **~23,868 real businesses mapped across all of Tasmania** (OpenStreetMap +
-  Overture Maps), across nine regions from Greater Hobart to the Bass Strait
-  Islands. ~41% linked to the national ABN register.
-- **Digital-visibility scored** 0–100 (v2.1.0) with TEACH/BUILD/GROW ladder;
-  opening-hours credit if the business lists its own hours **or** is Google-listed.
-- **844 sector-level patterns** found by the engine.
-- Drill-down is the full hierarchy:
+- **4,427 real businesses mapped across all of Tasmania** — nine regions:
+  Greater Hobart (1,761), North West (1,035), Launceston & North (954),
+  East Coast, Huon & Channel, Midlands & Highlands, West Coast,
+  Bass Strait Islands, South East
+- **77% have no website** — the deck's "they're invisible" claim, measured
+  (86% in the North West and West Coast)
+- 664 sector-level patterns found by the engine
+- Drill-down is now the full deck hierarchy:
   Island → Region → Town → Street → Business (`towns.py` gazetteer assigns
-  every business to its nearest town; inner Hobart keeps suburb precision).
-
-On top of the map sit four intelligence layers built from **named, dated public
-sources** (all in `research/`, none invented):
-
-1. **Sourced facts** (`tas_facts.py`, `SOURCES` view) — 76 official Tasmanian
-   visitor-economy figures, each with source/period/URL and a verified/partial/
-   **unknown** status. UNKNOWNs are kept blank, never guessed.
-2. **Ecosystem model** (`ecosystem.py`, `ECOSYSTEM` view) — a 104-node /
-   401-edge visitor-economy graph with a shock simulator, cascade analysis and
-   hidden-dependency finder, running on the sourced constants (real ALOS 9.2,
-   ASPV $2,700, TSA Table-9 spend shares).
-3. **Scored operator layer** (`operators/`) — a field-verifiable prospect
-   dataset (below).
-4. **Operator intelligence** — observed AI/web visibility, scraped site
-   quality, named closures, grant/DA investment, and verified official
-   websites + socials, merged onto the operators.
-
-## Accuracy — how we know what we claim (`accuracy.py`, ACCURACY view)
-
-Most systems hide their uncertainty. TasMap publishes it. Every claim carries an
-evidence grade, and the split is shown honestly at `/api/accuracy`:
-
-| Grade | Meaning |
-|---|---|
-| **observed** | we measured it ourselves, on a date (site fetched, field-verified) |
-| **sourced** | a named public source says so (`tas_facts` / `research/`) |
-| **modelled** | derived or proxied — labelled, with the rule stated |
-| **unknown** | nobody publishes it, so it stays blank — never guessed |
-
-It also runs **integrity checks that can genuinely fail** — a check that cannot
-fail proves nothing. They reconcile the sourced figures arithmetically and
-enforce the operator layer's honesty rules:
-
-```
-[PASS] ALOS reconciles (nights / visitors)      9.20 vs published 9.2
-[PASS] Spend per visitor reconciles             $2,700 vs published $2,700
-[PASS] Interstate visitors <= all visitors      1,222,000 of 1,404,000
-[PASS] Direct jobs <= total tourism jobs        20,949 of 32,025
-[PASS] Closed operators never appear as prospects
-[PASS] AI score only where actually measured
-```
-
-The uncomfortable truths it currently reports — deliberately visible rather than
-buried — are that business existence is **~0% observed** (imported, not
-verified), website liveness is only a few percent observed, and operator-grain
-demand is **100% modelled**. The view ends with exactly what would fix each.
+  every business to its nearest town; inner Hobart keeps suburb precision)
 
 ## DomesdayOS layer (the moat)
 
@@ -112,84 +67,6 @@ The blueprint's core patterns, implemented:
   freshness %, verified-in-SLA %, queue depth, claims — plus per-region
   table and one-click CSV export (`/api/export/businesses.csv`).
 
-## The scored operator layer (`operators/`)
-
-A field-verifiable, four-score dataset of ~500 real Tasmanian **tourism**
-operators (accommodation / experiences / food & drink), selected from the
-business spine and scored on the two things that actually predict a sale:
-*is demand flowing past this operator*, and *can it be found*.
-
-- **Demand** — from real TVS regional visitors + nights (municipality-grain
-  spend is unpublished, so nights are used as a labelled proxy) + attraction
-  proximity.
-- **Digital presence** — the engine visibility score, corrected by observed
-  site quality (a dead/mill/absent site overrides it down).
-- **AI Visibility Index** (the differentiator, `ai_sweep.py`) — asks 60
-  region × category traveller prompts to an AI assistant via the Anthropic
-  API and records whether each operator is named. Key-gated on
-  `ANTHROPIC_API_KEY`: no key, no spend, and AI stays *unmeasured* — never a
-  fake 0. An operator scores 0 only after a real multi-prompt test.
-- **Investment intent** (tiers 0–3) — active socials, plus named EV-grant /
-  DA / grant recipients from the research.
-- **Opportunity** = `demand × (1 − combined_visibility)`. High demand + low
-  visibility = prospect. Verified-visible operators correctly drop out;
-  confirmed closures leave the list entirely.
-
-Run it: `python -m operators.run` (add `--sweep` once a key is set). It writes
-the `operators`, `scores`, `verification` and `operator_intel` tables and
-serves `/api/prospects` and `/api/operators_geo` (the **◎ tourism prospects**
-map layer). A mobile queue at **`/field-prospects.html`** lets you verify the
-top prospects one-tap (Operating / Closed / Duplicate), ordered by opportunity.
-
-A month-guarded **natural-experiment baseline** (`operators/zones.py`) snapshots
-the Northern Midlands irrigation corridor into `zone_snapshots` — an append-only
-"before" the daily task extends monthly, capturing the corridor ahead of the
-2026–27 water rollout.
-
-### Operator intelligence (observed, from `research/`)
-
-`operators/intel.py` + `operators/online_presence.py` merge dated public
-research onto the operators, region-guarded so a name can never match the wrong
-town/region:
-
-- **Live AI/web visibility** — who Gemini/ChatGPT/Google/Discover Tasmania
-  actually name on traveller prompts.
-- **Scraped site quality** — verified none / mill / 404 / moderate per operator.
-- **Named 2025–26 closures** — set `closed`, excluded from prospects and the map.
-- **Investment** — grant/DA tiers.
-- **Verified online presence** — 52 flagship majors + 557 operators with
-  confirmed official websites and social accounts (YES / PARTIAL), which fill
-  in websites and lower the opportunity of anyone already well-presented.
-
-The discipline throughout: **never invent**. Untested ≠ invisible; UNKNOWN stays
-UNKNOWN; matches are region-guarded to avoid cross-town contamination.
-
-### Collectors — TasMap gathers this itself (`operators/collect.py`)
-
-So the intelligence layer stays fresh without hand-fed CSVs, TasMap wraps the
-same tools the research used, inside the same firm rules (own-site + public
-index only, robots.txt honoured, polite delay, **no Google/booking scraping**):
-
-- **[Scrapling](https://github.com/D4Vinci/Scrapling)** — fetches an operator's
-  **own** website (chrome-impersonating), extracting HTTP status, socials, and
-  review counts **only** from the page's own JSON-LD `aggregateRating` (never
-  invented). Falls back to `urllib` if Scrapling isn't installed.
-- **[Agent-Reach](https://github.com/Panniantong/Agent-Reach) / yt-dlp** —
-  public YouTube search for an operator's social reach (dedicated hits + views),
-  no login.
-- **[Sherlock](https://github.com/sherlock-project/sherlock)** — optional
-  username OSINT to confirm an operator's own public handles across platforms
-  (import-guarded; absent = graceful no-op).
-
-Every tool is import-guarded and loaded from the `D:\pylibs` side-dir only when
-used — importing the module stays side-effect-free. Install once:
-
-```powershell
-python -m pip install --target=D:\pylibs "scrapling[fetchers]" yt-dlp
-python -m operators.collect            # own-site pass (30/day also runs in the daily task)
-python -m operators.collect --reach    # + public YouTube reach
-```
-
 ## Web enrichment (own-site facts, no third-party scraping)
 
 `enrich.py` reads each business's **own website** (robots.txt honoured, one
@@ -201,25 +78,6 @@ mentions the business and its locality. Empty fields fill directly with
 provenance; conflicting values queue for human review (FR-21). Google Maps
 and other third-party platforms are **not** scraped — their ToS prohibit it
 and the moat is verified data, not scraped data.
-
-## Google Places API (official, opt-in)
-
-`google_places.py` uses the official **Places API (New)**, never browser
-automation or scraping. Set a project API key in the process environment (do
-not put it in this repository or `tasmap.db`), then run a deliberately small
-refresh:
-
-```powershell
-$env:GOOGLE_MAPS_API_KEY = "your-key-for-this-shell"
-python google_places.py --limit 25
-```
-
-It searches a business by its known name and location, accepts only a safe
-name-and-distance match, and retrieves regular-hours availability, rating and
-review count using an explicit field mask. Google-derived content is stored for
-30 days only and is then deleted automatically; the stable Google place ID is
-retained. Hours availability contributes to the existing 20-point hours signal
-while fresh. No API request occurs when the key is unset.
 
 ```bash
 python enrich.py 150 known      # fast: businesses with known websites
@@ -316,6 +174,39 @@ Consumer-tier layers (reverse-engineered from retail segmentation):
   collapse (mall concentration, debt-funded creation without
   optimization) — analogies, not predictions.
 
+## Google Places API (official, opt-in)
+
+`google_places.py` uses the official **Places API (New)**, never browser
+automation or scraping. Set a project API key in the process environment (do
+not put it in this repository or `tasmap.db`), then run a deliberately small
+refresh:
+
+```powershell
+$env:GOOGLE_MAPS_API_KEY = "your-key-for-this-shell"
+python google_places.py --limit 25
+```
+
+It searches a business by its known name and location, accepts only a safe
+name-and-distance match, and retrieves regular-hours availability, rating and
+review count using an explicit field mask. Google-derived content is stored for
+30 days only and is then deleted automatically; the stable Google place ID is
+retained. Hours availability contributes to the existing 20-point hours signal
+while fresh. No API request occurs when the key is unset.
+
+## Tasmania data fabric
+
+TasMap treats every data feed as part of one connected system, not a collection
+of scripts. `data_fabric.py` maintains a source registry and run ledger for
+the daily pipeline; the Council dashboard shows each source's freshness and
+whether it failed, is stale, or was intentionally skipped. The same view tracks
+how many mapped businesses are connected to the ABR identity spine, contact
+facts, locality context, provenance, and field verification.
+
+The operational API is available at `/api/data_health`. This is the safe place
+to add a future source: give it a source code and cadence in `SOURCE_CATALOG`,
+record each run, preserve its raw provenance, and link it to existing entities
+only when the identity match is defensible.
+
 ## Pitch page
 
 `/pitch.html` — a one-page website version of the pitch deck, same live
@@ -356,64 +247,36 @@ Start-ScheduledTask -TaskName "TasMap Daily Update"     # run now
 Get-ScheduledTaskInfo -TaskName "TasMap Daily Update"   # last/next run
 ```
 
-## Tasmania data fabric
-
-TasMap treats every data feed as part of one connected system, not a collection
-of scripts. `data_fabric.py` maintains a source registry and run ledger for
-the daily pipeline; the Council dashboard shows each source's freshness and
-whether it failed, is stale, or was intentionally skipped. The same view tracks
-how many mapped businesses are connected to the ABR identity spine, contact
-facts, locality context, provenance, and field verification.
-
-The operational API is available at `/api/data_health`. This is the safe place
-to add a future source: give it a source code and cadence in `SOURCE_CATALOG`,
-record each run, preserve its raw provenance, and link it to existing entities
-only when the identity match is defensible.
-
 ## Run it
 
 ```bash
-python seed_osm.py        # OpenStreetMap ingest (needs internet)
-python seed_overture.py   # Overture Places ingest (needs D:\pylibs\duckdb) -> ~23k
-python -m oracle.run      # watch signals + tax, run analysts, store predictions
-python -m operators.run   # build the scored operator / prospect layer
-python server.py          # -> http://localhost:8765
+python seed_osm.py     # fetch + score live OpenStreetMap data (needs internet)
+python -m oracle.run   # watch signals + tax, run analysts, store predictions
+python server.py       # -> http://localhost:8765  (MAP / ORACLE toggle top-left)
 ```
 
-Core is Python **stdlib + SQLite** only (the AI sweep calls the Anthropic API via
-`urllib`; the Overture ingest and deck generator use libraries installed to a
-side dir `D:\pylibs`). Frontend uses Leaflet + Google Fonts from CDN and a
-keyless **Esri Dark Gray** basemap.
+Zero dependencies — Python stdlib + SQLite only. Frontend uses Leaflet from CDN.
 
 ## Tests
 
 ```bash
-python -m pytest -q       # 158 tests, must stay green
+python -m unittest discover tests
 ```
 
 ## Structure
 
-| Path | Role |
+| File | Role |
 |---|---|
-| `db.py` | all schema + connections (`tasmap.db`) |
-| `engine.py` / `domesday.py` | scoring, ladder, patterns, opportunity/freshness |
-| `seed_osm.py` / `seed_overture.py` | business-spine ingest |
-| `abr_*.py` / `abn_match.py` | ABN register spine + linkage |
-| `tas_facts.py` | 76 sourced official figures (`/api/facts`, SOURCES view) |
-| `ecosystem.py` | visitor-economy graph + shock simulator (ECOSYSTEM view) |
-| `operators/` | scored operator layer: select · demand · scoring · ai_sweep · opportunity · verify · zones · **intel · online_presence** |
-| `oracle/` | signals → analyst agents → predictions (proof loop) |
-| `research/` | the dated public sources behind every sourced number |
+| `db.py` | schema + connections (`tasmap.db`) |
+| `engine.py` | pure scoring, ladder stages, pattern finding, lens aggregation |
+| `seed_osm.py` | Overpass API ingest (watch + collect) |
 | `server.py` | stdlib HTTP server: static frontend + JSON API |
-| `static/` | the UI — Inter / IBM Plex Mono / Space Grotesk, world-class dark theme |
-| `tests/` | unit tests (158) |
+| `static/` | the living map UI (Leaflet, dark map-room theme) |
+| `tests/` | engine unit tests |
 
-## Where it stands / next
+## Next steps (the deck's roadmap)
 
-1. **Run the AI sweep** — `export ANTHROPIC_API_KEY=… && python -m operators.run --sweep`
-   to turn the AI Visibility Index from *unmeasured* into live scores.
-2. **Google Places backfill** — completes the full digital rubric (GBP photos,
-   reviews, booking) with your own Places key. No scraping.
-3. **Field verification** — walk the top prospects via `/field-prospects.html`.
-4. The ecosystem model's ~247 "partial" questions activate with mobility +
-   transaction feeds (see `ecosystem_questions.py`).
+1. **People lens**: ingest ABS census data per suburb.
+2. **Widen the watch**: Google reviews, business register (ABR), socials.
+3. **Proof loop** (slide 12): track before/after metrics for the first client.
+4. ~~Widen geography~~ — done: the map now covers the whole state.
