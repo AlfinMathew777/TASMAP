@@ -47,6 +47,36 @@ sources** (all in `research/`, none invented):
    quality, named closures, grant/DA investment, and verified official
    websites + socials, merged onto the operators.
 
+## Accuracy — how we know what we claim (`accuracy.py`, ACCURACY view)
+
+Most systems hide their uncertainty. TasMap publishes it. Every claim carries an
+evidence grade, and the split is shown honestly at `/api/accuracy`:
+
+| Grade | Meaning |
+|---|---|
+| **observed** | we measured it ourselves, on a date (site fetched, field-verified) |
+| **sourced** | a named public source says so (`tas_facts` / `research/`) |
+| **modelled** | derived or proxied — labelled, with the rule stated |
+| **unknown** | nobody publishes it, so it stays blank — never guessed |
+
+It also runs **integrity checks that can genuinely fail** — a check that cannot
+fail proves nothing. They reconcile the sourced figures arithmetically and
+enforce the operator layer's honesty rules:
+
+```
+[PASS] ALOS reconciles (nights / visitors)      9.20 vs published 9.2
+[PASS] Spend per visitor reconciles             $2,700 vs published $2,700
+[PASS] Interstate visitors <= all visitors      1,222,000 of 1,404,000
+[PASS] Direct jobs <= total tourism jobs        20,949 of 32,025
+[PASS] Closed operators never appear as prospects
+[PASS] AI score only where actually measured
+```
+
+The uncomfortable truths it currently reports — deliberately visible rather than
+buried — are that business existence is **~0% observed** (imported, not
+verified), website liveness is only a few percent observed, and operator-grain
+demand is **100% modelled**. The view ends with exactly what would fix each.
+
 ## DomesdayOS layer (the moat)
 
 The blueprint's core patterns, implemented:

@@ -97,5 +97,25 @@ class TestCollectors(unittest.TestCase):
         self.assertEqual(_quality(-1, ""), "robots")
 
 
+class TestAccuracyChecks(unittest.TestCase):
+    """the integrity checks must be able to FAIL — a check that can't is theatre."""
+
+    def test_sourced_facts_reconcile(self):
+        from accuracy import fact_checks
+        failed = [c["check"] for c in fact_checks() if not c["passed"]]
+        self.assertEqual(failed, [], f"sourced facts stopped reconciling: {failed}")
+
+    def test_tolerance_catches_a_wrong_average(self):
+        from accuracy import _close
+        self.assertTrue(_close(9.20, 9.2))       # reconciles
+        self.assertFalse(_close(4.0, 9.2))       # the old guessed ALOS would fail
+
+    def test_unknown_facts_never_carry_a_value(self):
+        import tas_facts
+        for f in tas_facts.INDEX.values():
+            if f.status == tas_facts.UNKNOWN:
+                self.assertIsNone(f.value, f"{f.key} is UNKNOWN but has a value")
+
+
 if __name__ == "__main__":
     unittest.main()

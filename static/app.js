@@ -1051,7 +1051,8 @@ async function showOracle() {
 
 function setActiveView(btn) {
   ["btn-map", "btn-oracle", "btn-council", "btn-startups", "btn-sectors",
-   "btn-market", "btn-pipeline", "btn-ecosystem", "btn-sources"].forEach((b) => {
+   "btn-market", "btn-pipeline", "btn-ecosystem", "btn-sources",
+   "btn-accuracy"].forEach((b) => {
     const el = document.getElementById(b);
     if (el) el.classList.toggle("active", b === btn);
   });
@@ -1711,6 +1712,68 @@ async function showSources() {
     ${groups}`;
 }
 window.showSources = showSources;
+
+/* ---------- ACCURACY — how we know what we claim ---------- */
+const GRADE_COLOR = { observed: "var(--moss)", sourced: "var(--sea)",
+                      modelled: "var(--amber)", unknown: "var(--ink-faint)" };
+async function showAccuracy() {
+  const mySeq = ++viewSeq;
+  setActiveView("btn-accuracy");
+  $("panel").classList.add("oracle-wide");
+  $("breadcrumb").innerHTML = `<span class="here">ACCURACY — how we know what we claim</span>`;
+  let d;
+  try { d = await api("/api/accuracy"); }
+  catch (err) {
+    $("panel-body").innerHTML = `<div class="lens"><p class="dim">${err.message}</p></div>`;
+    return;
+  }
+  if (mySeq !== viewSeq) return;
+  const allPass = d.checks_passed === d.checks_total;
+
+  const ledger = d.evidence.map((r) => {
+    const seg = ["observed", "sourced", "modelled", "unknown"].map((g) => {
+      const pct = r.total ? (100 * r[g]) / r.total : 0;
+      return pct <= 0 ? "" :
+        `<i style="width:${pct}%;background:${GRADE_COLOR[g]}" title="${g}: ${r[g].toLocaleString()}"></i>`;
+    }).join("");
+    return `<div class="pattern">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <span>${r.claim}</span>
+        <b style="font-family:var(--mono);color:${r.observed_pct > 0 ? "var(--moss)" : "var(--ink-faint)"}">${r.observed_pct}% observed</b>
+      </div>
+      <div style="display:flex;height:8px;border-radius:4px;overflow:hidden;margin:7px 0 5px;background:var(--bg-inset)">${seg}</div>
+      <div class="dim" style="font-size:11.5px">${r.note}</div></div>`;
+  }).join("");
+
+  const checks = d.checks.map((c) =>
+    `<div class="kv"><span>${c.passed ? "✓" : "✗"} ${c.check}
+       <small class="dim" style="font-size:11px">${c.detail}</small></span>
+     <b style="color:${c.passed ? "var(--moss)" : "var(--red)"}">${c.passed ? "PASS" : "FAIL"}</b></div>`).join("");
+
+  const gapRows = d.gaps.map((g) =>
+    `<div class="kv"><span>${g.gap} <small class="dim" style="font-size:11px">${g.unlock}</small></span>
+     <b>${g.have.toLocaleString()} / ${g.of.toLocaleString()}</b></div>`).join("");
+
+  $("panel-body").innerHTML = `
+    <h2 class="scope">Evidence &amp; Integrity</h2>
+    <div class="scope-sub">${d.principle}</div>
+    <div class="lens" style="border-color:${allPass ? "var(--moss)" : "var(--red)"}">
+      <h3><span class="n">${allPass ? "✓" : "!"}</span>Integrity checks</h3>
+      <div class="kv"><span>Checks passed</span>
+        <b style="color:${allPass ? "var(--moss)" : "var(--red)"}">${d.checks_passed} / ${d.checks_total}</b></div>
+      <p class="dim" style="font-size:11.5px;margin-top:6px">Arithmetic reconciliation of the
+        sourced figures and the operator layer's honesty rules. A check that cannot fail proves nothing.</p>
+      ${checks}</div>
+    <div class="lens"><h3><span class="n">▤</span>Evidence ledger</h3>
+      <p class="dim" style="font-size:11.5px;margin-bottom:8px">
+        <span style="color:var(--moss)">■</span> observed ·
+        <span style="color:var(--sea)">■</span> sourced ·
+        <span style="color:var(--amber)">■</span> modelled ·
+        <span style="color:var(--ink-faint)">■</span> unknown</p>
+      ${ledger}</div>
+    <div class="lens"><h3><span class="n">→</span>What would make it more accurate</h3>${gapRows}</div>`;
+}
+window.showAccuracy = showAccuracy;
 window.setCrm = setCrm;
 window.showSector = showSector;
 window.showSectorStory = showSectorStory;

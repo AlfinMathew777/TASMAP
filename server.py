@@ -21,6 +21,7 @@ import ecosystem
 import ecosystem_answers
 import ecosystem_questions
 import tas_facts
+import accuracy
 from operators import opportunity as op_layer
 from operators import zones as op_zones
 from operators import verify as op_verify
@@ -870,6 +871,7 @@ ROUTES = {
     "/api/ecosystem_coverage": lambda con, params: ecosystem_questions.matrix(),
     "/api/ecosystem_answers": lambda con, params: ecosystem_answers.answer_all(con),
     "/api/facts": lambda con, params: tas_facts.all_facts(),
+    "/api/accuracy": lambda con, params: accuracy.audit(con),
     "/api/prospects": lambda con, params: {
         "summary": op_layer.summary(con),
         "prospects": op_layer.prospect_list(con, int((params.get("n") or ["50"])[0]))},
