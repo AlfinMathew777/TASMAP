@@ -14,6 +14,7 @@ The default cap prevents this from becoming a bulk-download tool. The API is
 skipped (not failed) when no key is configured, so it is safe in daily_update.
 """
 import argparse
+import sqlite3
 import difflib
 import json
 import math
@@ -196,6 +197,45 @@ def _store_match(con, business, place, confidence, today=None):
     )
 
 
+def priority_queue(con, limit):
+    """Order un-fetched businesses by how much a paid lookup would change a
+    decision.
+
+    Places calls cost money, so spend them where the answer matters:
+      1. operators in the scored prospect layer (commercially relevant)
+      2. whose opening hours are unknown (a lookup adds real information)
+      3. highest opportunity first
+    Operators already verified closed are skipped -- a lookup there buys
+    nothing. Falls back to the plain opportunity ordering if the operator
+    layer has not been built yet.
+    """
+    try:
+        return con.execute(
+            """SELECT b.*,
+                      CASE WHEN o.id IS NOT NULL THEN 1 ELSE 0 END AS is_operator,
+                      CASE WHEN (b.opening_hours IS NULL OR b.opening_hours='')
+                                AND COALESCE(b.hours_on_google,0)=0
+                           THEN 1 ELSE 0 END AS hours_unknown,
+                      COALESCE(s.opportunity_score, 0) AS op_score
+               FROM businesses b
+               LEFT JOIN google_places_cache g ON g.business_id=b.id
+               LEFT JOIN operators o ON o.business_id=b.id
+               LEFT JOIN scores s ON s.operator_id=o.id
+               LEFT JOIN verification v ON v.operator_id=o.id
+               WHERE g.business_id IS NULL
+                 AND COALESCE(v.status,'unverified') != 'closed'
+               ORDER BY is_operator DESC, hours_unknown DESC,
+                        op_score DESC, b.opportunity_score DESC, b.id ASC
+               LIMIT ?""", (limit,)).fetchall()
+    except sqlite3.Error:
+        return con.execute(
+            """SELECT b.* FROM businesses b
+               LEFT JOIN google_places_cache g ON g.business_id=b.id
+               WHERE g.business_id IS NULL
+               ORDER BY b.opportunity_score DESC, b.id ASC LIMIT ?""",
+            (limit,)).fetchall()
+
+
 def refresh(con, api_key, limit=DEFAULT_LIMIT, business_id=None, opener=urlopen):
     """Refresh at most ``MAX_LIMIT`` selected/stale records through the API."""
     if not api_key:
@@ -206,12 +246,7 @@ def refresh(con, api_key, limit=DEFAULT_LIMIT, business_id=None, opener=urlopen)
     if business_id is not None:
         rows = con.execute("SELECT * FROM businesses WHERE id=?", (business_id,)).fetchall()
     else:
-        rows = con.execute(
-            """SELECT b.* FROM businesses b
-               LEFT JOIN google_places_cache g ON g.business_id=b.id
-               WHERE g.business_id IS NULL
-               ORDER BY b.opportunity_score DESC, b.id ASC LIMIT ?""", (limit,)
-        ).fetchall()
+        rows = priority_queue(con, limit)
     stats = {"selected": len(rows), "matched": 0, "unmatched": 0,
              "errors": 0, "purged": purged}
     for row in rows:
