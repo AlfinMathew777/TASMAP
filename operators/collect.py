@@ -153,6 +153,15 @@ def _extract_socials(html: str) -> dict:
     return out
 
 
+# observed quality -> digital override. ONLY for states we actually saw.
+# 'robots' and 'blocked' mean we were prevented from looking — that is UNKNOWN,
+# not evidence of absence, so they never lower a score.
+OBSERVED_OVERRIDE = {
+    "none": 12, "404": 12, "ssl": 12, "parked": 15, "mill": 18,
+    "parent-only": 20, "thin": 30, "moderate": 60,
+}
+
+
 def _quality(status: int, html: str) -> str:
     if status == -1:
         return "robots"
@@ -176,19 +185,24 @@ def collect_site(con, operator_id: int, name: str, website: str) -> dict:
     reviews, rating = _extract_reviews(html)
     socials = _extract_socials(html)
     quality = _quality(status, html)
+    override = OBSERVED_OVERRIDE.get(quality)   # None when we couldn't look
     now = datetime.now(timezone.utc).isoformat()
+    # a live observation is fresher than any earlier claim, so it WINS on the
+    # digital fields — but never touches the curated AI/closure fields.
     con.execute(
         """INSERT INTO operator_intel
-             (operator_id, matched_name, digital_quality, review_count, rating,
-              socials, source, note, collected_at, applied_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?)
+             (operator_id, matched_name, digital_quality, digital_override,
+              review_count, rating, socials, source, note, collected_at, applied_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(operator_id) DO UPDATE SET
-             digital_quality = COALESCE(operator_intel.digital_quality, excluded.digital_quality),
+             digital_quality = excluded.digital_quality,
+             digital_override = COALESCE(excluded.digital_override,
+                                         operator_intel.digital_override),
              review_count = COALESCE(excluded.review_count, operator_intel.review_count),
              rating = COALESCE(excluded.rating, operator_intel.rating),
              socials = COALESCE(operator_intel.socials, excluded.socials),
              collected_at = excluded.collected_at""",
-        (operator_id, name, quality, reviews, rating,
+        (operator_id, name, quality, override, reviews, rating,
          json.dumps(socials) if socials else None,
          "collect:scrapling", "own-site fetch", now, now))
     con.commit()
