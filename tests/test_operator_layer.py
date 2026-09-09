@@ -146,5 +146,43 @@ class TestObservedOracle(unittest.TestCase):
         _, lo_big, hi_big = _wilson(200, 1000)
         self.assertGreater(hi_small - lo_small, hi_big - lo_big)
 
+class TestCollectedDataSurvivesPipeline(unittest.TestCase):
+    """regression: a daily pipeline run must never destroy fetched observations.
+
+    apply_intel used to blanket-DELETE operator_intel, which wiped 709 site
+    fetches (~40 minutes of polite crawling) on the overnight run.
+    """
+
+    def setUp(self):
+        import tempfile, os
+        from db import init_db
+        self.path = os.path.join(tempfile.mkdtemp(), "t.db")
+        self.con = init_db(self.path)
+
+    def tearDown(self):
+        self.con.close()
+
+    def test_collected_rows_survive_reset(self):
+        from operators.intel import reset_curated
+        self.con.execute(
+            "INSERT INTO operator_intel (operator_id, digital_quality, "
+            "digital_override, ai_score, collected_at) VALUES (1,'404',12,80,'2026-09-07')")
+        self.con.execute(
+            "INSERT INTO operator_intel (operator_id, digital_quality, ai_score) "
+            "VALUES (2,'moderate',55)")
+        self.con.commit()
+        reset_curated(self.con)
+        rows = {r[0]: r for r in self.con.execute(
+            "SELECT operator_id, digital_quality, digital_override, ai_score, "
+            "collected_at FROM operator_intel")}
+        # the measured row survives, with what the fetch found intact
+        self.assertIn(1, rows, "a fetched observation was destroyed")
+        self.assertEqual(rows[1][1], "404")
+        self.assertEqual(rows[1][2], 12)
+        self.assertIsNone(rows[1][3], "curated ai_score should be cleared")
+        # the purely curated row is rebuilt from scratch, so it goes
+        self.assertNotIn(2, rows)
+
+
 if __name__ == "__main__":
     unittest.main()

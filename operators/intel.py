@@ -277,11 +277,28 @@ def _ensure_operator(con, biz: dict, today: str) -> int:
     return cur.lastrowid
 
 
+def reset_curated(con) -> None:
+    """Clear curated overlay fields before rebuilding them.
+
+    NEVER blanket-deletes: rows carry first-hand site observations that cost
+    ~3.2s of polite crawling each, and a daily pipeline run must not destroy
+    the collector's work. Rows with `collected_at` keep everything the fetch
+    measured; only the curated fields are cleared so apply_intel can re-apply
+    them.
+    """
+    con.execute("DELETE FROM operator_intel WHERE collected_at IS NULL")
+    con.execute("""UPDATE operator_intel
+                      SET ai_status='untested', ai_score=NULL,
+                          investment_tier=NULL, investment_note=NULL,
+                          status=NULL, note=NULL
+                    WHERE collected_at IS NOT NULL""")
+
+
 def apply_intel(con) -> dict:
     """overlay observed intelligence onto the operator layer."""
     now = datetime.now(timezone.utc).isoformat()
     today = now[:10]
-    con.execute("DELETE FROM operator_intel")
+    reset_curated(con)
     index = _load_index(con)
     matched = unmatched = closed = 0
     misses = []
