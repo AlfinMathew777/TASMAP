@@ -68,10 +68,13 @@ def evidence_report(con) -> list[dict]:
     # opening hours — split our own sources from the imported directory
     hours = q("SELECT COUNT(*) FROM businesses WHERE (opening_hours IS NOT NULL "
               "AND opening_hours!='') OR hours_on_google=1")
-    from_directory = q("SELECT COUNT(DISTINCT business_id) FROM provenance "
-                       "WHERE source='directory_import' "
-                       "AND detail LIKE '%opening_hours%'")
-    from_directory = min(from_directory, hours)
+    # hours that came from the directory: gap-filled onto existing records,
+    # PLUS records the directory itself introduced (they arrived with hours).
+    filled = q("SELECT COUNT(DISTINCT business_id) FROM provenance "
+               "WHERE source='directory_import' AND detail LIKE '%opening_hours%'")
+    introduced = q("SELECT COUNT(*) FROM businesses WHERE osm_id LIKE 'directory/%' "
+                   "AND opening_hours IS NOT NULL AND opening_hours != ''")
+    from_directory = min(filled + introduced, hours)
     rows.append({"claim": "Opening hours known", "total": biz,
                  OBSERVED: hours - from_directory, SOURCED: 0,
                  THIRD_PARTY: from_directory, MODELLED: 0,
