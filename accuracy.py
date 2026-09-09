@@ -47,10 +47,14 @@ def evidence_report(con) -> list[dict]:
 
     # business existence
     verified = q("SELECT COUNT(*) FROM businesses WHERE verified_at IS NOT NULL")
+    from_dir = q("SELECT COUNT(*) FROM businesses WHERE osm_id LIKE 'directory/%' "
+                 "AND verified_at IS NULL")
     rows.append({"claim": "Business exists / is trading", "total": biz,
-                 OBSERVED: verified, SOURCED: 0, MODELLED: biz - verified, UNKNOWN: 0,
-                 "note": "imported from OpenStreetMap + Overture; only field "
-                         "verification proves it still trades."})
+                 OBSERVED: verified, SOURCED: 0, THIRD_PARTY: from_dir,
+                 MODELLED: max(biz - verified - from_dir, 0), UNKNOWN: 0,
+                 "note": "modelled = OpenStreetMap + Overture; third_party = added "
+                         "from an imported directory. Neither proves the business "
+                         "still trades - only field verification does."})
 
     # website liveness — the big one
     claims_site = q("SELECT COUNT(*) FROM businesses WHERE website IS NOT NULL AND website!=''")
