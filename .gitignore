@@ -27,3 +27,6 @@ TasMap_Full_System.zip
 
 # stray pip --target mistakes
 pylibs/
+
+# third-party directory imports (large, not ours to redistribute)
+imports/

@@ -1715,7 +1715,9 @@ window.showSources = showSources;
 
 /* ---------- ACCURACY — how we know what we claim ---------- */
 const GRADE_COLOR = { observed: "var(--moss)", sourced: "var(--sea)",
-                      modelled: "var(--amber)", unknown: "var(--ink-faint)" };
+                      third_party: "var(--violet)", modelled: "var(--amber)",
+                      unknown: "var(--ink-faint)" };
+const GRADE_ORDER = ["observed", "sourced", "third_party", "modelled", "unknown"];
 async function showAccuracy() {
   const mySeq = ++viewSeq;
   setActiveView("btn-accuracy");
@@ -1731,7 +1733,7 @@ async function showAccuracy() {
   const allPass = d.checks_passed === d.checks_total;
 
   const ledger = d.evidence.map((r) => {
-    const seg = ["observed", "sourced", "modelled", "unknown"].map((g) => {
+    const seg = GRADE_ORDER.map((g) => {
       const pct = r.total ? (100 * r[g]) / r.total : 0;
       return pct <= 0 ? "" :
         `<i style="width:${pct}%;background:${GRADE_COLOR[g]}" title="${g}: ${r[g].toLocaleString()}"></i>`;
@@ -1768,6 +1770,7 @@ async function showAccuracy() {
       <p class="dim" style="font-size:11.5px;margin-bottom:8px">
         <span style="color:var(--moss)">■</span> observed ·
         <span style="color:var(--sea)">■</span> sourced ·
+        <span style="color:var(--violet)">■</span> third-party ·
         <span style="color:var(--amber)">■</span> modelled ·
         <span style="color:var(--ink-faint)">■</span> unknown</p>
       ${ledger}</div>

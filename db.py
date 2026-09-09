@@ -336,6 +336,20 @@ CREATE TABLE IF NOT EXISTS operator_intel (
   status TEXT, socials TEXT, source TEXT, note TEXT, applied_at TEXT,
   website TEXT, online_presence TEXT
 );
+-- third-party business directory facts. kept SEPARATE from the canonical
+-- `businesses` spine so provenance is explicit and never silently overwrites
+-- our own observations. every row records its source and observation date.
+CREATE TABLE IF NOT EXISTS directory_facts (
+  business_id INTEGER PRIMARY KEY,
+  place_id TEXT, name TEXT, status TEXT,
+  phone TEXT, website TEXT,
+  hours_json TEXT, hours_status TEXT,
+  rating REAL, review_count INTEGER,
+  quality_score INTEGER, usability TEXT,
+  match_confidence REAL, match_method TEXT,
+  source TEXT, observed_at TEXT, imported_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_directory_place ON directory_facts(place_id);
 """
 
 

@@ -1,10 +1,11 @@
 """accuracy — the evidence ledger and integrity audit.
 
 what makes a system trustworthy is not how much it claims, but how clearly it
-says HOW it knows. every claim in TasMap carries one of four grades:
+says HOW it knows. every claim in TasMap carries one of five grades:
 
     observed  we measured it ourselves, on a date (site fetched, field-verified)
     sourced   a named public source says so (tas_facts / research/)
+    third_party  taken from an imported directory - not our observation
     modelled  derived or proxied from something else (labelled, with the rule)
     unknown   nobody publishes it — left blank, never guessed
 
@@ -22,6 +23,11 @@ import tas_facts
 from db import init_db
 
 OBSERVED, SOURCED, MODELLED, UNKNOWN = "observed", "sourced", "modelled", "unknown"
+# facts taken from an external directory. NOT our own observation and NOT a
+# citable public source — graded separately so the ledger never passes
+# third-party data off as something we measured.
+THIRD_PARTY = "third_party"
+GRADES = (OBSERVED, SOURCED, THIRD_PARTY, MODELLED, UNKNOWN)
 TOLERANCE = 0.03          # 3% — sourced figures are rounded at publication
 
 
@@ -55,13 +61,31 @@ def evidence_report(con) -> list[dict]:
                  "note": "a url in the data is not proof it loads. only fetched "
                          "sites are observed; the rest are unverified claims."})
 
-    # opening hours
+    # opening hours — split our own sources from the imported directory
     hours = q("SELECT COUNT(*) FROM businesses WHERE (opening_hours IS NOT NULL "
               "AND opening_hours!='') OR hours_on_google=1")
+    from_directory = q("SELECT COUNT(DISTINCT business_id) FROM provenance "
+                       "WHERE source='directory_import' "
+                       "AND detail LIKE '%opening_hours%'")
+    from_directory = min(from_directory, hours)
     rows.append({"claim": "Opening hours known", "total": biz,
-                 OBSERVED: hours, SOURCED: 0, MODELLED: 0, UNKNOWN: biz - hours,
-                 "note": "the free-data ceiling. Google Places (keyed) is the "
-                         "only lawful way to lift this materially."})
+                 OBSERVED: hours - from_directory, SOURCED: 0,
+                 THIRD_PARTY: from_directory, MODELLED: 0,
+                 UNKNOWN: biz - hours,
+                 "note": "own listings + operator-checked Google hours are "
+                         "observed; the rest came from an imported third-party "
+                         "directory and is graded separately."})
+
+    # trading status from the imported directory
+    dir_rows = q("SELECT COUNT(*) FROM directory_facts")
+    if dir_rows:
+        closed = q("SELECT COUNT(*) FROM directory_facts WHERE LOWER(status)='closed'")
+        rows.append({"claim": "Trading status (third-party directory)",
+                     "total": dir_rows, OBSERVED: 0, SOURCED: 0,
+                     THIRD_PARTY: dir_rows, MODELLED: 0, UNKNOWN: 0,
+                     "note": f"{closed:,} flagged closed by the directory. These "
+                             f"are leads for field verification, not proof — only "
+                             f"a physical check makes a closure observed."})
 
     # operator digital presence
     obs_digital = q("SELECT COUNT(*) FROM operator_intel WHERE digital_quality IS NOT NULL")
@@ -92,7 +116,10 @@ def evidence_report(con) -> list[dict]:
                  "note": "every figure names a public source; unknowns stay blank."})
 
     for r in rows:
+        for g in GRADES:
+            r.setdefault(g, 0)
         r["observed_pct"] = _pct(r[OBSERVED], r["total"])
+        r["third_party_pct"] = _pct(r[THIRD_PARTY], r["total"])
     return rows
 
 
@@ -232,8 +259,10 @@ def audit(con) -> dict:
         "failed": failed,
         "gaps": gaps(con),
         "principle": ("Grades: observed = we measured it; sourced = a named public "
-                      "source; modelled = derived/proxied and labelled; unknown = "
-                      "nobody publishes it, so it stays blank."),
+                      "source; third_party = taken from an imported directory "
+                      "(not our observation, not a citable source); modelled = "
+                      "derived/proxied and labelled; unknown = nobody publishes "
+                      "it, so it stays blank."),
     }
 
 
@@ -245,9 +274,10 @@ if __name__ == "__main__":
         print(f"  [{'PASS' if c['passed'] else 'FAIL'}] {c['check']:44} {c['detail']}")
     print("\nEVIDENCE LEDGER (how we know what we claim):")
     for r in a["evidence"]:
-        print(f"  {r['claim']:36} {r['observed_pct']:>5}% observed "
+        print(f"  {r['claim']:38} {r['observed_pct']:>5}% observed "
               f"(obs {r['observed']:,} / src {r['sourced']:,} / "
-              f"mod {r['modelled']:,} / unk {r['unknown']:,})")
+              f"3rd {r['third_party']:,} / mod {r['modelled']:,} / "
+              f"unk {r['unknown']:,})")
     print("\nGAPS:")
     for g in a["gaps"]:
         print(f"  {g['gap']:28} {g['have']:>6,} of {g['of']:>6,}  -> {g['unlock']}")
