@@ -350,6 +350,16 @@ CREATE TABLE IF NOT EXISTS directory_facts (
   source TEXT, observed_at TEXT, imported_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_directory_place ON directory_facts(place_id);
+-- first-hand website checks across the whole business spine (not just the
+-- operator layer). businesses are drawn at RANDOM so the resulting dead-site
+-- rate is an unbiased estimate for all Tasmanian businesses on record.
+CREATE TABLE IF NOT EXISTS site_checks (
+  business_id INTEGER PRIMARY KEY,
+  url TEXT, http_status INTEGER, quality TEXT,
+  review_count INTEGER, rating REAL, socials TEXT,
+  checked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_site_checks_quality ON site_checks(quality);
 """
 
 

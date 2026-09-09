@@ -287,3 +287,47 @@ if __name__ == "__main__":
     result = run_collect(con, limit, do_reach)
     print("done:", result)
     con.close()
+
+
+# --------------------------------------------------------------------------
+# spine-wide random sampling — an unbiased statewide dead-site rate
+# --------------------------------------------------------------------------
+def collect_business_sites(con, limit: int = 500) -> dict:
+    """Fetch a RANDOM sample of business websites across the whole spine.
+
+    The operator-layer pass is a tourism sample, so it cannot speak for all
+    businesses. Drawing at random from every business with a recorded website
+    makes the resulting dead-site rate an unbiased estimate for the population.
+    Robots are honoured and the polite delay still applies.
+    """
+    rows = con.execute(
+        """SELECT b.id, b.name, b.website FROM businesses b
+           LEFT JOIN site_checks sc ON sc.business_id = b.id
+           WHERE b.website IS NOT NULL AND b.website != ''
+             AND sc.business_id IS NULL
+           ORDER BY RANDOM() LIMIT ?""", (limit,)).fetchall()
+    done = 0
+    counts: dict[str, int] = {}
+    for bid, name, url in rows:
+        status, html = fetch(url)
+        reviews, rating = _extract_reviews(html)
+        socials = _extract_socials(html)
+        quality = _quality(status, html)
+        counts[quality] = counts.get(quality, 0) + 1
+        con.execute(
+            """INSERT INTO site_checks
+                 (business_id, url, http_status, quality, review_count, rating,
+                  socials, checked_at)
+               VALUES (?,?,?,?,?,?,?,?)
+               ON CONFLICT(business_id) DO UPDATE SET
+                 http_status=excluded.http_status, quality=excluded.quality,
+                 review_count=COALESCE(excluded.review_count, site_checks.review_count),
+                 rating=COALESCE(excluded.rating, site_checks.rating),
+                 checked_at=excluded.checked_at""",
+            (bid, url, status, quality, reviews, rating,
+             json.dumps(socials) if socials else None,
+             datetime.now(timezone.utc).isoformat()))
+        con.commit()
+        done += 1
+        time.sleep(DELAY_SECONDS)
+    return {"checked": done, "by_quality": counts}

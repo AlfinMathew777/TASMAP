@@ -51,35 +51,75 @@ def _wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float, floa
     return p, max(centre - half, 0.0), min(centre + half, 1.0)
 
 
+def _sample_rate(dead: int, observable: int) -> dict:
+    rate, lo, hi = _wilson(dead, observable)
+    return {"observable": observable, "dead": dead, "rate": round(rate, 4),
+            "ci_low": round(lo, 4), "ci_high": round(hi, 4)}
+
+
 def web_decay(con) -> dict:
     """measured rate of dead business websites, with an honest interval.
 
-    Sites we were BLOCKED from fetching are excluded, not counted as dead —
+    Two samples are reported and never conflated:
+      * random  - businesses drawn at RANDOM from the whole spine. Unbiased,
+                  so it can speak for all Tasmanian businesses on record.
+      * operator- the tourism operator layer. Useful, but a convenience
+                  sample, so it cannot be extrapolated to the population.
+    Sites we were BLOCKED from fetching are excluded, not counted as dead:
     absence of evidence is not evidence of absence.
     """
     marks = ",".join("?" * len(DEAD_QUALITY))
     blind = ",".join("?" * len(BLIND_QUALITY))
-    fetched = con.execute(
+
+    op_fetched = con.execute(
         "SELECT COUNT(*) FROM operator_intel WHERE collected_at IS NOT NULL"
     ).fetchone()[0]
-    blocked = con.execute(
+    op_blocked = con.execute(
         f"SELECT COUNT(*) FROM operator_intel WHERE collected_at IS NOT NULL "
         f"AND digital_quality IN ({blind})", BLIND_QUALITY).fetchone()[0]
-    dead = con.execute(
+    op_dead = con.execute(
         f"SELECT COUNT(*) FROM operator_intel WHERE collected_at IS NOT NULL "
         f"AND digital_quality IN ({marks})", DEAD_QUALITY).fetchone()[0]
-    observable = fetched - blocked
-    rate, lo, hi = _wilson(dead, observable)
+    operator = _sample_rate(op_dead, op_fetched - op_blocked)
+    operator["fetched"] = op_fetched
+    operator["blocked_from_view"] = op_blocked
+
+    try:
+        rn_checked = con.execute("SELECT COUNT(*) FROM site_checks").fetchone()[0]
+        rn_blocked = con.execute(
+            f"SELECT COUNT(*) FROM site_checks WHERE quality IN ({blind})",
+            BLIND_QUALITY).fetchone()[0]
+        rn_dead = con.execute(
+            f"SELECT COUNT(*) FROM site_checks WHERE quality IN ({marks})",
+            DEAD_QUALITY).fetchone()[0]
+    except Exception:
+        rn_checked = rn_blocked = rn_dead = 0
+    random_sample = _sample_rate(rn_dead, max(rn_checked - rn_blocked, 0))
+    random_sample["checked"] = rn_checked
+    random_sample["blocked_from_view"] = rn_blocked
+
     population = con.execute(
         "SELECT COUNT(*) FROM businesses WHERE website IS NOT NULL AND website!=''"
     ).fetchone()[0]
+
+    # only a random sample may be extrapolated to the population
+    use_random = random_sample["observable"] >= 100
+    head = random_sample if use_random else operator
     return {
-        "fetched": fetched, "blocked_from_view": blocked,
-        "observable": observable, "dead": dead,
-        "rate": round(rate, 4), "ci_low": round(lo, 4), "ci_high": round(hi, 4),
+        "random_sample": random_sample,
+        "operator_sample": operator,
+        "basis": "random" if use_random else "operator",
+        "rate": head["rate"], "ci_low": head["ci_low"], "ci_high": head["ci_high"],
+        "observable": head["observable"], "dead": head["dead"],
+        "fetched": head.get("fetched", head.get("checked", 0)),
+        "blocked_from_view": head["blocked_from_view"],
         "population_with_website": population,
-        "implied_low": int(population * lo), "implied_high": int(population * hi),
-        "caveat": ("the fetched sample is tourism operators, not a random draw "
+        "implied_low": int(population * head["ci_low"]),
+        "implied_high": int(population * head["ci_high"]),
+        "caveat": ("statewide range from a RANDOM sample of the whole spine — "
+                   "an unbiased estimate."
+                   if use_random else
+                   "the fetched sample is tourism operators, not a random draw "
                    "from all businesses, so the statewide range is indicative "
                    "rather than a random-sample estimate."),
     }
