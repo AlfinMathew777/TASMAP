@@ -1001,6 +1001,8 @@ async function showOracle() {
   setActiveView("btn-oracle");
   $("panel").classList.add("oracle-wide");
   $("breadcrumb").innerHTML = `<span class="here">ORACLE — what the engine sees</span>`;
+  let decay = null;
+  try { decay = await api("/api/web_decay"); } catch (_) {}
   let data;
   try {
     data = oracleCache || (oracleCache = await api("/api/oracle"));
@@ -1016,6 +1018,7 @@ async function showOracle() {
   const sectorPreds = [...byKind("funding"), ...byKind("sector_growth")].slice(0, 6);
   const hidden = byKind("hidden").slice(0, 5);
   const leads = byKind("spend_lead").slice(0, 10);
+  const collapse = byKind("discovery_collapse").slice(0, 8);
 
   const sigRows = data.signals.slice(0, 15).map((s) =>
     `<div class="sig"><span class="src-tag">${s.source.toUpperCase()}</span>
@@ -1036,6 +1039,17 @@ async function showOracle() {
   $("panel-body").innerHTML = `
     <h2 class="scope">The Oracle</h2>
     <div class="scope-sub">${data.signals.length}+ live signals watched · ${data.predictions.length} open predictions · every one gets checked in 30 days${data.last_run ? ` · last auto-run ${data.last_run}` : ""}</div>
+    ${decay ? `<div class="lens" style="border-color:var(--moss)">
+      <h3><span class="n">◉</span>Measured: Tasmania's dead-website rate</h3>
+      <div class="kv"><span>Business websites we fetched ourselves</span><b>${decay.observable.toLocaleString()}</b></div>
+      <div class="kv"><span>Found dead, parked or 404</span><b style="color:var(--red)">${decay.dead.toLocaleString()}</b></div>
+      <div class="kv"><span>Decay rate (95% CI)</span><b>${(100*decay.rate).toFixed(1)}% [${(100*decay.ci_low).toFixed(1)}–${(100*decay.ci_high).toFixed(1)}%]</b></div>
+      <div class="kv"><span>Implied statewide</span><b>${decay.implied_low.toLocaleString()}–${decay.implied_high.toLocaleString()} businesses</b></div>
+      <p class="dim" style="font-size:11.5px;margin-top:7px">First-hand measurement, not a model — ${decay.blocked_from_view} sites we were blocked from viewing are excluded rather than assumed dead. ${decay.caveat}</p>
+    </div>` : ""}
+    <div class="lens"><h3><span class="n">!</span>Discovery collapse — proven-dead sites in real demand</h3>
+      <p class="dim" style="font-size:11.5px;margin-bottom:7px">We fetched each of these ourselves and it did not load. Falsifiable: re-fetch at the check date.</p>
+      ${collapse.map(predCard).join("") || '<p class="dim">None — run <code>python -m operators.collect</code> to measure sites.</p>'}</div>
     <div class="lens"><h3><span class="n">↗</span>Trend predictions — where the future is moving</h3>
       ${trendPreds.length ? trendPreds.map(predCard).join("")
         : '<p class="dim">Trends unlock as daily snapshots accumulate — the system records history every morning and predicts from real deltas, never from guesses. First trends appear after 2+ days.</p>'}</div>

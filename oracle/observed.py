@@ -1,0 +1,161 @@
+"""Oracle predictions grounded ONLY in what TasMap observed itself.
+
+The rest of the oracle reasons from public signals. This module reasons from
+first-hand measurement: websites we fetched, sites we proved dead, closures we
+recorded. Every prediction here can be checked later by re-running the same
+measurement, which is what makes it a prediction rather than an opinion.
+
+Leakage rule
+------------
+A feature that is definitionally determined by the outcome must never be used
+to predict that outcome. This is not theoretical: the imported directory marks
+every closed business `hours_status = unknown_or_closed`, so "has no published
+hours" separated closed from open businesses almost perfectly -- while
+predicting nothing at all. `LEAKY` records the features that failed this test
+so the mistake cannot be repeated silently.
+"""
+from __future__ import annotations
+
+import math
+from datetime import date, timedelta
+
+# features that restate the outcome instead of predicting it. checked in tests.
+LEAKY = {
+    "hours_status": "the source sets unknown_or_closed for every closed record",
+    "opening_hours_missing": "closure removes published hours; the effect, not the cause",
+    "directory_status": "this IS the outcome label",
+}
+
+DEAD_QUALITY = ("none", "404", "parked", "ssl", "mill")
+BLIND_QUALITY = ("robots", "blocked")     # we were prevented from looking
+CHECK_DAYS = 30
+
+
+def assert_no_leakage(features) -> None:
+    """raise if a predictor tries to use a feature that restates the outcome."""
+    bad = [f for f in features if f in LEAKY]
+    if bad:
+        raise ValueError(
+            "leaky feature(s) refused: "
+            + "; ".join(f"{f} ({LEAKY[f]})" for f in bad))
+
+
+def _wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float, float]:
+    """Wilson score interval — honest for proportions at any sample size."""
+    if not n:
+        return 0.0, 0.0, 0.0
+    p = successes / n
+    den = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / den
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return p, max(centre - half, 0.0), min(centre + half, 1.0)
+
+
+def web_decay(con) -> dict:
+    """measured rate of dead business websites, with an honest interval.
+
+    Sites we were BLOCKED from fetching are excluded, not counted as dead —
+    absence of evidence is not evidence of absence.
+    """
+    marks = ",".join("?" * len(DEAD_QUALITY))
+    blind = ",".join("?" * len(BLIND_QUALITY))
+    fetched = con.execute(
+        "SELECT COUNT(*) FROM operator_intel WHERE collected_at IS NOT NULL"
+    ).fetchone()[0]
+    blocked = con.execute(
+        f"SELECT COUNT(*) FROM operator_intel WHERE collected_at IS NOT NULL "
+        f"AND digital_quality IN ({blind})", BLIND_QUALITY).fetchone()[0]
+    dead = con.execute(
+        f"SELECT COUNT(*) FROM operator_intel WHERE collected_at IS NOT NULL "
+        f"AND digital_quality IN ({marks})", DEAD_QUALITY).fetchone()[0]
+    observable = fetched - blocked
+    rate, lo, hi = _wilson(dead, observable)
+    population = con.execute(
+        "SELECT COUNT(*) FROM businesses WHERE website IS NOT NULL AND website!=''"
+    ).fetchone()[0]
+    return {
+        "fetched": fetched, "blocked_from_view": blocked,
+        "observable": observable, "dead": dead,
+        "rate": round(rate, 4), "ci_low": round(lo, 4), "ci_high": round(hi, 4),
+        "population_with_website": population,
+        "implied_low": int(population * lo), "implied_high": int(population * hi),
+        "caveat": ("the fetched sample is tourism operators, not a random draw "
+                   "from all businesses, so the statewide range is indicative "
+                   "rather than a random-sample estimate."),
+    }
+
+
+def discovery_collapse(con, limit: int = 20) -> list[dict]:
+    """businesses whose website we PROVED dead, sitting in real demand.
+
+    Falsifiable: at the check date the site is either still dead (supported),
+    restored (refuted — they fixed it), or the business is verified closed.
+    """
+    assert_no_leakage(["digital_quality", "demand_score"])   # both are inputs, not outcomes
+    marks = ",".join("?" * len(DEAD_QUALITY))
+    rows = con.execute(
+        f"""SELECT o.id, o.business_id, o.name, o.municipality, o.region,
+                   oi.digital_quality, oi.collected_at,
+                   COALESCE(s.demand_score, 0) AS demand
+            FROM operator_intel oi
+            JOIN operators o ON o.id = oi.operator_id
+            LEFT JOIN scores s ON s.operator_id = o.id
+            LEFT JOIN verification v ON v.operator_id = o.id
+            WHERE oi.collected_at IS NOT NULL
+              AND oi.digital_quality IN ({marks})
+              AND COALESCE(v.status,'unverified') != 'closed'
+            ORDER BY demand DESC
+            LIMIT ?""", (*DEAD_QUALITY, limit)).fetchall()
+
+    check_at = (date.today() + timedelta(days=CHECK_DAYS)).isoformat()
+    out = []
+    for r in rows:
+        observed_on = (r["collected_at"] or "")[:10]
+        # confidence reflects demand strength only; the dead site is observed fact
+        confidence = round(min(0.55 + r["demand"] / 250, 0.9), 2)
+        out.append({
+            "kind": "discovery_collapse",
+            "subject": r["name"],
+            "detail": (f"{r['name']} ({r['municipality'] or r['region']}) has no working "
+                       f"website — we fetched it on {observed_on} and it returned "
+                       f"'{r['digital_quality']}'. It sits in measurable visitor demand, "
+                       f"so it is losing discoverable custom now. Expect the site to be "
+                       f"still dead at the check date unless someone acts."),
+            "confidence": confidence,
+            "causal_chain": [
+                f"Website fetched {observed_on}: result '{r['digital_quality']}' (observed)",
+                f"Region demand score {r['demand']:.0f}/100 (modelled from TVS)",
+                "No working site => not findable by search or AI assistants",
+                "Falsifiable: re-fetch at the check date, or field-verify",
+            ],
+            "agent_votes": {"observed_web": 1.0,
+                            "demand": round(min(r["demand"] / 100, 1.0), 2)},
+            "evidence": [f"own-site fetch {observed_on}: {r['digital_quality']}"],
+            "business_id": r["business_id"],
+            "check_at": check_at,
+        })
+    return out
+
+
+def summary(con) -> dict:
+    decay = web_decay(con)
+    return {"web_decay": decay,
+            "discovery_collapse": discovery_collapse(con, limit=20),
+            "leakage_rules": LEAKY}
+
+
+if __name__ == "__main__":
+    from db import init_db
+    con = init_db()
+    d = web_decay(con)
+    print("MEASURED WEB DECAY (first-hand, not modelled)")
+    print(f"  fetched {d['fetched']:,}  (blocked from view: {d['blocked_from_view']}, excluded)")
+    print(f"  dead {d['dead']:,} of {d['observable']:,} observable")
+    print(f"  rate {100*d['rate']:.1f}%  95% CI [{100*d['ci_low']:.1f}%, {100*d['ci_high']:.1f}%]")
+    print(f"  implied statewide: {d['implied_low']:,}-{d['implied_high']:,} "
+          f"of {d['population_with_website']:,} businesses with a recorded website")
+    print(f"  caveat: {d['caveat']}")
+    print("\nTOP DISCOVERY-COLLAPSE PREDICTIONS (falsifiable in 30 days)")
+    for p in discovery_collapse(con, 8):
+        print(f"  [{p['confidence']:.2f}] {p['subject'][:34]:36} {p['evidence'][0]}")
+    con.close()

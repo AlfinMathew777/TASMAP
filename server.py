@@ -22,6 +22,7 @@ import ecosystem_answers
 import ecosystem_questions
 import tas_facts
 import accuracy
+from oracle import observed as oracle_observed
 from operators import opportunity as op_layer
 from operators import zones as op_zones
 from operators import verify as op_verify
@@ -852,6 +853,7 @@ ROUTES = {
     "/api/island": api_island,
     "/api/region": api_region,
     "/api/oracle": api_oracle,
+    "/api/web_decay": lambda con, params: oracle_observed.web_decay(con),
     "/api/council": api_council,
     "/api/data_health": api_data_health,
     "/api/abr_layer": api_abr_layer,

@@ -121,6 +121,14 @@ def main():
             "agent_votes": {"trend": min(1.0, abs(t["delta"]) / 10)},
             "evidence": [],
         })
+    # observed-evidence layer: predictions from our own measurements, which
+    # the proof loop can later re-measure. leakage-guarded.
+    try:
+        from oracle.observed import discovery_collapse
+        predictions += discovery_collapse(con, limit=20)
+    except Exception as exc:                      # never break the daily run
+        print(f"observed layer skipped: {exc}", file=sys.stderr)
+
     store_predictions(con, predictions)
     con.execute(
         "INSERT INTO meta (key, value) VALUES ('last_oracle_run', datetime('now', 'localtime')) "

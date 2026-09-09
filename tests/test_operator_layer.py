@@ -117,5 +117,34 @@ class TestAccuracyChecks(unittest.TestCase):
                 self.assertIsNone(f.value, f"{f.key} is UNKNOWN but has a value")
 
 
+
+class TestObservedOracle(unittest.TestCase):
+    """the leakage lesson, locked in so it cannot be repeated silently."""
+
+    def test_leaky_features_are_refused(self):
+        from oracle.observed import assert_no_leakage
+        # hours_status is set to unknown_or_closed for EVERY closed record by
+        # the source, so it restates the outcome instead of predicting it
+        with self.assertRaises(ValueError):
+            assert_no_leakage(["digital_quality", "hours_status"])
+
+    def test_clean_features_pass(self):
+        from oracle.observed import assert_no_leakage
+        assert_no_leakage(["digital_quality", "demand_score", "review_count"])
+
+    def test_wilson_interval_brackets_the_estimate(self):
+        from oracle.observed import _wilson
+        p, lo, hi = _wilson(101, 651)
+        self.assertLess(lo, p)
+        self.assertGreater(hi, p)
+        self.assertGreaterEqual(lo, 0.0)
+        self.assertLessEqual(hi, 1.0)
+
+    def test_small_sample_interval_is_wide(self):
+        from oracle.observed import _wilson
+        _, lo_small, hi_small = _wilson(1, 5)
+        _, lo_big, hi_big = _wilson(200, 1000)
+        self.assertGreater(hi_small - lo_small, hi_big - lo_big)
+
 if __name__ == "__main__":
     unittest.main()
