@@ -5,6 +5,7 @@ Serves the static frontend and a small JSON API over tasmap.db.
 Run:  python server.py   ->  http://localhost:8765
 """
 import json
+import os
 import sqlite3
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -37,7 +38,7 @@ import tasmania_segments
 
 ROOT = Path(__file__).parent
 STATIC = ROOT / "static"
-PORT = 8765
+PORT = int(os.environ.get("TASMAP_PORT", "8765"))   # override when 8765 is taken
 HOST = "0.0.0.0"   # LAN-visible so field verifiers can work from a phone
 LOOPBACK = {"127.0.0.1", "::1"}
 

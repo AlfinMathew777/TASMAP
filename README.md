@@ -53,6 +53,23 @@ python -m oracle.run   # run the prediction layer
 python server.py       # serve the map
 ```
 
+If port 8765 is already taken on your machine, move it:
+
+```bash
+TASMAP_PORT=8766 python server.py       # bash
+$env:TASMAP_PORT=8766; python server.py # PowerShell
+```
+
+A few optional jobs (the site collector, the Overture importers) need packages
+that are installed to a side directory rather than into the project, so the
+core stays dependency-free. If you use them, point `TASMAP_PYLIBS` at your own
+directory — otherwise you can ignore it entirely:
+
+```bash
+export TASMAP_PYLIBS=/your/path        # bash
+$env:TASMAP_PYLIBS = "C:/pylibs"       # PowerShell
+```
+
 Run the tests before and after any change:
 
 ```bash

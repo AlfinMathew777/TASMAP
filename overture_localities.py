@@ -13,8 +13,9 @@ import os
 import sys
 import tempfile
 
-sys.path.insert(0, r"D:\pylibs")
-os.environ.setdefault("DUCKDB_HOME", r"D:\duckdb_home")
+from sidelibs import prepare_duckdb  # noqa: E402
+
+prepare_duckdb()   # side-installed DuckDB; path from TASMAP_PYLIBS
 
 from db import init_db  # noqa: E402
 

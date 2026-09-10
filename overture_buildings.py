@@ -10,8 +10,9 @@ Run:  python overture_buildings.py
 import os
 import sys
 
-sys.path.insert(0, r"D:\pylibs")
-os.environ.setdefault("DUCKDB_HOME", r"D:\duckdb_home")
+from sidelibs import prepare_duckdb  # noqa: E402
+
+prepare_duckdb()   # side-installed DuckDB; path from TASMAP_PYLIBS
 
 from db import init_db          # noqa: E402
 from towns import nearest_town  # noqa: E402

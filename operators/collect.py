@@ -28,15 +28,12 @@ from urllib.parse import urlparse
 
 from db import init_db
 
-PYLIBS = r"D:\pylibs"
-
-
 def _ensure_pylibs() -> None:
     """add the side-dir to the path only when a tool is actually needed —
-    keeps importing this module (e.g. for its pure extractors) side-effect free."""
-    import os
-    if os.path.isdir(PYLIBS) and PYLIBS not in sys.path:
-        sys.path.insert(0, PYLIBS)
+    keeps importing this module (e.g. for its pure extractors) side-effect free.
+    the directory is machine-specific; sidelibs resolves it from TASMAP_PYLIBS."""
+    from sidelibs import add_to_path
+    add_to_path()
 
 DELAY_SECONDS = 3.2                       # polite crawl delay (research standard)
 UA = "TasMapBot/1.0 (+own-site enrichment; robots honoured)"

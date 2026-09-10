@@ -5,7 +5,7 @@ phones, emails and socials that directly raise the digital score.
 
 Approach (mirrors seed_osm.py, plus dedup):
 - pull Tasmania places from Overture's public S3 GeoParquet via DuckDB
-  (installed to D:\\pylibs; extensions cached in D:\\duckdb_home)
+  (side-installed DuckDB; see sidelibs.py / TASMAP_PYLIBS)
 - keep confident, commercial POIs; map Overture categories -> TasMap sectors
 - for each: if it matches an existing business (near + same name) -> ENRICH
   the missing contact fields (provenance 'overture'); else INSERT as net-new
@@ -20,8 +20,9 @@ import re
 import sys
 
 # DuckDB lives on D: (C: is space-constrained)
-sys.path.insert(0, r"D:\pylibs")
-os.environ.setdefault("DUCKDB_HOME", r"D:\duckdb_home")
+from sidelibs import prepare_duckdb  # noqa: E402
+
+prepare_duckdb()   # side-installed DuckDB; path from TASMAP_PYLIBS
 
 from db import init_db          # noqa: E402
 from engine import rescore_all  # noqa: E402
