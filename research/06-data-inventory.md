@@ -203,7 +203,7 @@ Treat as **four products**, not one.
 - **Spatial grain (public TAS):** State and tourism regions (West Coast often suppressed).
 - **Entity grain (public):** Unnamed participating supply. **Paid/licensed:** property-level performance for *that property’s authorised users*; aggregated competitive sets; inventory for licensed destinations.
 - **Graph role:** Public reports = **attributes on Region**. Licensed census = potential **Hotel nodes** (name, rooms, class, location). Licensed property performance = **attributes on Hotel**, not public edges.
-- **Access:** Paid (STR/CoStar). Public: Tourism Tasmania monthly PDFs (aggregates only). Operators opt in via STR (TAS reports name [name withheld], [email withheld], as the local contact).
+- **Access:** Paid (STR/CoStar). Public: Tourism Tasmania monthly PDFs (aggregates only). Operators opt in via STR (TAS reports name a local STR contact; details withheld — contact STR directly).
 - **Clusters:** 2 (capacity/occupancy at region if licensed census used), 3 (competition via compsets — confidential), 16 (hotel revenue metrics if participating), 23, 24 (commercial vs short-stay split at region), 26, 27.
 - **Limitations:** Sample not census of all rooms. >10 rooms bias. Holiday parks mixed with hotels. Duplicates with AirDNA. Cannot build STAYS_AT from the public PDF.
 
