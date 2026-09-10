@@ -7,10 +7,14 @@ before widening.
 > **New here? Read this section only.** Everything below it is reference detail
 > you can come back to. This section gets you from zero to running the system
 > and making your first change.
+>
+> TasMap is worked on by more than one person. Nothing here assumes you are
+> taking it over — the conventions exist so two people can change the same
+> codebase without stepping on each other.
 
 ---
 
-# Start here (for a new developer)
+# Start here (for a new collaborator)
 
 ## What this project is, in one paragraph
 
@@ -42,8 +46,8 @@ python server.py
 Open **http://localhost:8765**. That's the map.
 
 The database (`tasmap.db`) is **not** in git — it's large and it holds
-verification records. Ask the repository owner for a copy, or build one
-from scratch:
+verification records. Get a copy from whoever has the most recent one, or
+build one from scratch:
 
 ```bash
 python seed_osm.py     # pull live business data from OpenStreetMap (needs internet, slow)
