@@ -431,7 +431,7 @@ Get-ScheduledTaskInfo -TaskName "TasMap Daily Update"   # last/next run
 ```bash
 python seed_osm.py     # fetch + score live OpenStreetMap data (needs internet)
 python -m oracle.run   # watch signals + tax, run analysts, store predictions
-python server.py       # -> http://localhost:8765  (MAP / ORACLE toggle top-left)
+python server.py       # serve the map (MAP / ORACLE toggle top-left)
 ```
 
 Zero dependencies — Python stdlib + SQLite only. Frontend uses Leaflet from CDN.
