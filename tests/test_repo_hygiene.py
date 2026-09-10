@@ -37,8 +37,12 @@ ALLOWED_EMAILS = {
 }
 
 # a personal machine path tells readers the author's username
-PERSONAL_PATH = re.compile("C:[\\\\/]Users[\\\\/][A-Za-z0-9_.-]+"
-                           "|/home/[A-Za-z0-9_.-]+")
+PERSONAL_PATH = re.compile(
+    # a path that names a person: C:\\\\Users\\\\<name>, /home/<name>, /Users/<name>.
+    # standard install locations (C:\\\\Program Files) are not personal and are allowed.
+    "C:[\\\\/]Users[\\\\/][A-Za-z0-9_.-]+"
+    "|/home/[A-Za-z0-9_.-]+"
+    "|(?<![A-Za-z0-9])/Users/[A-Za-z0-9_.-]+")
 
 
 def tracked_text_files() -> list[Path]:

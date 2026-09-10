@@ -34,7 +34,7 @@ You need **Python 3.12+** and nothing else. No `pip install`, no database
 server, no Node. The whole system is Python's standard library plus SQLite.
 
 ```bash
-git clone https://github.com/AlfinMathew777/TASMAP.git
+git clone https://github.com/<owner>/TASMAP.git
 cd TASMAP
 python server.py
 ```
@@ -42,7 +42,8 @@ python server.py
 Open **http://localhost:8765**. That's the map.
 
 The database (`tasmap.db`) is **not** in git — it's large and it holds
-verification records. Ask Alfin for a copy, or build one from scratch:
+verification records. Ask the repository owner for a copy, or build one
+from scratch:
 
 ```bash
 python seed_osm.py     # pull live business data from OpenStreetMap (needs internet, slow)
@@ -395,7 +396,7 @@ numbers and dark visual identity. Shareable through the tunnel:
 field app works anywhere (no Cloudflare account needed):
 
 ```powershell
-python D:\kit300\tasmap\tunnel.py
+python tunnel.py
 ```
 
 The public URL is printed and saved to `tunnel_url.txt` — open
