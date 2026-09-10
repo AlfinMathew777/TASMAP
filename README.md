@@ -43,8 +43,6 @@ cd TASMAP
 python server.py
 ```
 
-Open **http://localhost:8765**. That's the map.
-
 The database (`tasmap.db`) is **not** in git — it's large and it holds
 verification records. Get a copy from whoever has the most recent one, or
 build one from scratch:
