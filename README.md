@@ -4,6 +4,177 @@ Working MVP of the TasMap founder-clarity vision: **one living map of the island
 starting exactly where the deck says to start — one city (Hobart), proven completely,
 before widening.
 
+> **New here? Read this section only.** Everything below it is reference detail
+> you can come back to. This section gets you from zero to running the system
+> and making your first change.
+
+---
+
+# Start here (for a new developer)
+
+## What this project is, in one paragraph
+
+Tasmania has roughly 31,000 businesses. Nobody has a single, accurate,
+up-to-date picture of them — who exists, where, what they sell, and which ones
+are invisible online. TasMap builds that picture and keeps it honest. It pulls
+business locations from OpenStreetMap, identity data from the national business
+register, and facts we check ourselves, then puts them on one map you can drill
+into: Island → Region → Town → Street → Business. On top sits a scoring layer
+that finds the gap — businesses sitting in real customer demand that nobody can
+find online. That gap is the product.
+
+**The one thing that makes this valuable: every number can be traced to where it
+came from.** Plenty of people can scrape a list of businesses. Almost nobody can
+tell you which facts they verified, when, and how confident they are. That is
+the moat. If you remember one thing from this README, remember that.
+
+## Get it running (5 minutes)
+
+You need **Python 3.12+** and nothing else. No `pip install`, no database
+server, no Node. The whole system is Python's standard library plus SQLite.
+
+```bash
+git clone https://github.com/AlfinMathew777/TASMAP.git
+cd TASMAP
+python server.py
+```
+
+Open **http://localhost:8765**. That's the map.
+
+The database (`tasmap.db`) is **not** in git — it's large and it holds
+verification records. Ask Alfin for a copy, or build one from scratch:
+
+```bash
+python seed_osm.py     # pull live business data from OpenStreetMap (needs internet, slow)
+python -m oracle.run   # run the prediction layer
+python server.py       # serve the map
+```
+
+Run the tests before and after any change:
+
+```bash
+python -m pytest -q
+```
+
+**188 tests. They should all pass.** If they don't, stop and find out why before
+writing anything new.
+
+## Where everything lives
+
+| You want to... | Look at |
+|---|---|
+| Change the map or any page | `static/` (plain HTML/CSS/JS, Leaflet from CDN) |
+| Change the web server or an API | `server.py` (stdlib HTTP, no framework) |
+| Change the database shape | `db.py` (all schema lives here) |
+| Change scoring or pattern-finding | `engine.py`, `domesday.py` |
+| Work on the tourism operator layer | `operators/` |
+| Work on predictions | `oracle/` |
+| Check data honesty | `accuracy.py`, `tas_facts.py` |
+| Read the source research | `research/` (markdown; every claim carries a URL) |
+
+## What state it's in right now
+
+Live numbers from the database, not aspirations:
+
+| Thing | Count |
+|---|---|
+| Businesses on the map | **31,418** across 9 regions |
+| With a website on record | 23,112 |
+| With no website at all | 8,306 |
+| Tourism operators scored | 851 |
+| Websites we fetched and judged ourselves | 793 |
+| Random spine sample (for statistics) | 500 |
+| Patterns found by the engine | 791 |
+| Field-verified in person | **10** ← the big gap |
+
+**The honest summary: the data layer is strong, the verification layer is barely
+started.** 10 field verifications against 31,418 businesses. Everything that
+makes TasMap defensible long-term depends on that number growing.
+
+## The one real finding so far
+
+We measured how many Tasmanian business websites are dead. Not estimated —
+fetched 500 businesses picked at random and looked:
+
+> **23.5% of Tasmanian businesses with a website on record no longer have a
+> working one.** 95% confidence interval [19.6%, 28.0%]. That implies roughly
+> **4,500–6,500 businesses** statewide rely on a web presence that is broken.
+
+Sites we were blocked from reading are excluded, not counted as dead. This is
+re-runnable: anyone can repeat it and check us.
+
+## Rules that must not be broken
+
+These aren't style preferences. Break one and the product loses the only thing
+that makes it worth more than a scraped list.
+
+1. **Never invent a number.** If we don't know it, it stays `UNKNOWN` — never
+   zero, never a guess. `tas_facts.py` enforces this: a fact marked UNKNOWN is
+   not allowed to carry a value, and a test fails if one does.
+2. **Every fact carries how we know it.** The grades are `observed` (we checked
+   it ourselves), `sourced` (an official publication, with URL), `third_party`
+   (someone else's data), `modelled` (we calculated it), `unknown`. Never
+   promote a lower grade to a higher one. This has been broken twice by
+   accident, both times by counting third-party directory data as our own
+   observation.
+3. **No scraping Google Maps or similar platforms.** Their terms forbid it, and
+   "verified data, not scraped data" is the pitch. There is an official, keyed
+   Google Places path in `google_places.py` if you need that data.
+4. **Never predict something using a feature that already contains the answer.**
+   See the traps below — this one nearly shipped.
+5. **Tests must be able to fail.** A check that can't fail is decoration. When
+   you add one, prove it catches the thing it claims to catch.
+
+## Traps that have already bitten us
+
+Read these. Each one cost real time.
+
+- **Target leakage killed a prediction model.** We built a closure predictor
+  that looked excellent — until we found the data source marks *every* closed
+  business "hours unknown or closed". The model was reading the answer, not
+  predicting it. It was deleted rather than shipped. `oracle/observed.py` keeps
+  a `LEAKY` list, and `assert_no_leakage()` refuses those features now.
+- **A pipeline step used to wipe collected data.** `apply_intel()` opened with
+  `DELETE FROM operator_intel`, destroying ~40 minutes of polite crawling every
+  time the daily task ran. Fixed. If you write a rebuild step, never
+  blanket-delete a table holding first-hand observations.
+- **Fuzzy name matching produces confident nonsense.** "The Hub" in Sheffield is
+  not "Hub Seaside" in Binalong Bay. Matching is now region-guarded. Don't
+  loosen it without testing against known bad pairs.
+- **Crawl politely.** 3.2 seconds between requests, robots.txt honoured. Not
+  optional.
+
+## Good first tasks
+
+Roughly easiest to hardest:
+
+1. **Field-verify some businesses.** Open `/field.html` on a phone on the same
+   Wi-Fi, walk a street, confirm what's actually there. Highest-value work in
+   the project and it needs no code.
+2. **Extend the random sample.** The 23.5% finding rests on 500 sites; another
+   500 would meaningfully tighten the interval.
+3. **Improve a page in `static/`.** Self-contained, no backend risk.
+4. **Add a data source.** `data_fabric.py` explains the pattern: register it,
+   record each run, keep its provenance, and link it to existing records only
+   when the identity match is defensible.
+
+## How to work on this
+
+- Branch off `main` and open a pull request. Don't push straight to `main`.
+- Run `python -m pytest -q` before you push. 188 should pass.
+- A hygiene test (`tests/test_repo_hygiene.py`) blocks committing API keys,
+  personal email addresses, machine paths, or the database. If it fails, it has
+  found something real — don't work around it.
+- **Never commit secrets.** All keys come from environment variables. There is
+  no `.env` file in this project and there shouldn't be one in git.
+- `tasmap.db`, `imports/` and `backups/` are deliberately not in git.
+
+---
+
+# Reference
+
+Everything below is the detailed technical record. Dip into it as needed.
+
 ## What it does
 
 - **The Map** (slide 5): drill down Island → Suburb → Street → Business, with the
@@ -19,18 +190,23 @@ before widening.
 - **The Moat** (slide 8): everything lands in `tasmap.db` — clean, structured,
   queryable data about Tasmania's economy.
 
-## Real numbers (statewide seed)
+## Real numbers (live from `tasmap.db`)
 
-- **4,427 real businesses mapped across all of Tasmania** — nine regions:
-  Greater Hobart (1,761), North West (1,035), Launceston & North (954),
-  East Coast, Huon & Channel, Midlands & Highlands, West Coast,
-  Bass Strait Islands, South East
-- **77% have no website** — the deck's "they're invisible" claim, measured
-  (86% in the North West and West Coast)
-- 664 sector-level patterns found by the engine
-- Drill-down is now the full deck hierarchy:
-  Island → Region → Town → Street → Business (`towns.py` gazetteer assigns
-  every business to its nearest town; inner Hobart keeps suburb precision)
+- **31,418 businesses mapped across all of Tasmania** - nine regions
+- **8,306 have no website at all** (26% of the map); of the 23,112 that do list
+  one, a random sample of 500 found **23.5%** are dead [19.6%-28.0%]
+- **791 sector-level patterns** found by the engine
+- **851 tourism operators** scored on demand, digital presence, AI visibility
+  and investment intent; **793** of their websites fetched and judged first-hand
+- **10 businesses field-verified in person** - the number that matters most and
+  has the furthest to go
+- Drill-down is the full deck hierarchy: Island -> Region -> Town -> Street ->
+  Business (`towns.py` gazetteer assigns every business to its nearest town;
+  inner Hobart keeps suburb precision)
+
+*(An earlier version of this README said 4,427 businesses and "77% have no
+website". Both were true of the original OpenStreetMap-only seed. The map has
+since absorbed a much larger business spine, so the denominator changed.)*
 
 ## DomesdayOS layer (the moat)
 
