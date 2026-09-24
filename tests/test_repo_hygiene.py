@@ -46,10 +46,17 @@ PERSONAL_PATH = re.compile(
 
 
 def tracked_text_files() -> list[Path]:
-    out = subprocess.run(["git", "ls-files"], cwd=ROOT,
-                         capture_output=True, text=True, check=True).stdout
+    # tracked files, plus anything staged for the next commit: a new file used
+    # to get one free pass because `git ls-files` could not see it until after
+    # it had already been committed.
+    names = set()
+    for args in (["git", "ls-files"],
+                 ["git", "diff", "--cached", "--name-only", "--diff-filter=d"]):
+        out = subprocess.run(args, cwd=ROOT, capture_output=True,
+                             text=True, check=True).stdout
+        names.update(l for l in out.splitlines() if l.strip())
     paths = []
-    for line in out.splitlines():
+    for line in sorted(names):
         p = ROOT / line
         if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".ico",
                                 ".zip", ".pdf", ".woff", ".woff2"}:

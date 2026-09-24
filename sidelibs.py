@@ -14,7 +14,7 @@ hardcoded in the modules that use it. Resolution order:
 Set the variable and everything below follows it:
 
     PowerShell   $env:TASMAP_PYLIBS = "C:/pylibs"
-    bash         export TASMAP_PYLIBS=/home/you/pylibs
+    bash         export TASMAP_PYLIBS=~/pylibs
 
 Nothing here fails at import time. A module can import this safely on any
 machine; you only get an error when you actually ask for a package that is not

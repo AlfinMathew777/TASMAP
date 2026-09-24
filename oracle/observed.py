@@ -28,6 +28,32 @@ LEAKY = {
 
 DEAD_QUALITY = ("none", "404", "parked", "ssl", "mill")
 BLIND_QUALITY = ("robots", "blocked")     # we were prevented from looking
+
+# Public-land and government records are on the map as places, not as trading
+# businesses. A Parks & Wildlife reserve has no commercial domain to lose, so
+# telling it that it is "losing discoverable custom" is nonsense.
+NON_COMMERCIAL_URL = ("parks.tas.gov.au", ".gov.au", "council.tas.gov.au")
+NON_COMMERCIAL_NAME = ("battery", "forest drive", "reserve", "conservation area",
+                       "state forest", "lookout", "community garden")
+
+# A 404 on a deep path is not the same finding as a site that does not exist.
+# grandchancellorhotels.com/au/hobart 404s while the hotel's own site is fine:
+# the link we hold is stale. That is still worth telling them — a broken link
+# in a directory costs real traffic — but it is not "this business is invisible".
+STALE_PATH_DEPTH = 3     # scheme//host/a/b -> deeper than a bare homepage
+
+
+def _is_non_commercial(name: str, url: str) -> bool:
+    u, n = (url or "").lower(), (name or "").lower()
+    return (any(d in u for d in NON_COMMERCIAL_URL)
+            or any(k in n for k in NON_COMMERCIAL_NAME))
+
+
+def _is_stale_link(quality: str, url: str) -> bool:
+    """a 404 on an inner page, rather than a domain that is simply gone."""
+    if quality != "404" or not url:
+        return False
+    return url.rstrip("/").count("/") >= STALE_PATH_DEPTH
 CHECK_DAYS = 30
 
 
@@ -135,7 +161,7 @@ def discovery_collapse(con, limit: int = 20) -> list[dict]:
     marks = ",".join("?" * len(DEAD_QUALITY))
     rows = con.execute(
         f"""SELECT o.id, o.business_id, o.name, o.municipality, o.region,
-                   oi.digital_quality, oi.collected_at,
+                   o.website, oi.digital_quality, oi.collected_at,
                    COALESCE(s.demand_score, 0) AS demand
             FROM operator_intel oi
             JOIN operators o ON o.id = oi.operator_id
@@ -151,16 +177,33 @@ def discovery_collapse(con, limit: int = 20) -> list[dict]:
     out = []
     for r in rows:
         observed_on = (r["collected_at"] or "")[:10]
-        # confidence reflects demand strength only; the dead site is observed fact
+        url = r["website"] if "website" in r.keys() else ""
+
+        # a reserve or forest drive is a place on the map, not a trading
+        # business; it has no commercial site to lose
+        if _is_non_commercial(r["name"], url):
+            continue
+
+        stale = _is_stale_link(r["digital_quality"], url)
+        # confidence reflects demand strength only; the dead url is observed fact
         confidence = round(min(0.55 + r["demand"] / 250, 0.9), 2)
+        if stale:
+            detail = (f"The web address we hold for {r['name']} "
+                      f"({r['municipality'] or r['region']}) is broken — we fetched it "
+                      f"on {observed_on} and it returned 404. The business may well have "
+                      f"a working site elsewhere; what is verified here is that THIS link "
+                      f"is dead, so anyone following it from a listing or search result "
+                      f"lands on nothing. Falsifiable: re-fetch at the check date.")
+        else:
+            detail = (f"{r['name']} ({r['municipality'] or r['region']}) has no working "
+                      f"website — we fetched it on {observed_on} and it returned "
+                      f"'{r['digital_quality']}'. It sits in measurable visitor demand, "
+                      f"so it is losing discoverable custom now. Expect the site to be "
+                      f"still dead at the check date unless someone acts.")
         out.append({
-            "kind": "discovery_collapse",
+            "kind": "stale_link" if stale else "discovery_collapse",
             "subject": r["name"],
-            "detail": (f"{r['name']} ({r['municipality'] or r['region']}) has no working "
-                       f"website — we fetched it on {observed_on} and it returned "
-                       f"'{r['digital_quality']}'. It sits in measurable visitor demand, "
-                       f"so it is losing discoverable custom now. Expect the site to be "
-                       f"still dead at the check date unless someone acts."),
+            "detail": detail,
             "confidence": confidence,
             "causal_chain": [
                 f"Website fetched {observed_on}: result '{r['digital_quality']}' (observed)",
