@@ -34,6 +34,18 @@ DEFAULT_BATCH = 150
 TLDS = [".com.au", ".au", ".com", ".net.au"]
 
 # Localities that rule a page OUT: same trading name, different city or country.
+# Tasmanian towns, for detecting "same name, different town" matches.
+TAS_TOWNS = ("hobart", "launceston", "devonport", "burnie", "strahan",
+             "cornelian bay", "sandy bay", "battery point", "bellerive",
+             "kingston", "glenorchy", "moonah", "new norfolk", "richmond",
+             "swansea", "bicheno", "coles bay", "st helens", "scottsdale",
+             "wynyard", "ulverstone", "penguin", "latrobe", "deloraine",
+             "longford", "perth", "campbell town", "oatlands", "huonville",
+             "margate", "snug", "cygnet", "geeveston", "dover", "queenstown",
+             "zeehan", "rosebery", "smithton", "stanley", "bridport",
+             "george town", "beaconsfield", "beauty point", "evandale",
+             "ross", "triabunna", "orford", "sorell", "dodges ferry")
+
 ELSEWHERE = ("auckland", "wellington", "christchurch", "new zealand",
              "sydney", "melbourne", "brisbane", "perth", "adelaide",
              "canberra", "darwin", "gold coast", "newcastle nsw",
@@ -216,6 +228,15 @@ def page_mentions(html, name, suburb):
     # A locality signal is evidence only when it is not the business's own
     # name. "Perth" in the town of Perth matched perth.com.au because the page
     # says "Perth" -- which it would, being about Perth. Circular.
+    # Same name, different Tasmanian town. theboathouse.com.au is the Cornelian
+    # Bay Boathouse in Hobart; the record was a Boat House in Strahan. Both are
+    # Tasmanian, so no state-level signal can separate them. If the page names
+    # a Tasmanian town and it is not ours, it is not ours.
+    ours = (suburb or "").casefold().split(" /")[0].strip()
+    named = [t for t in TAS_TOWNS if re.search(r"\b" + re.escape(t) + r"\b", visible)]
+    if named and ours and not any(ours in t or t in ours for t in named):
+        return False
+
     name_low = (name or "").casefold()
     # A bare suburb name is NOT enough. Governors Lodge Resort matched on
     # "Kingston" -- a Hobart suburb, and also the capital of Norfolk Island,
@@ -231,8 +252,16 @@ def page_mentions(html, name, suburb):
     if any(re.search(word_re(sig), visible) for sig in independent):
         return True
 
-    # a Tasmanian postcode is unambiguous: the state owns 7000-7999
-    return bool(re.search(r"\b7\d{3}\b", visible))
+    # A postcode counts only next to a state marker. On its own a four-digit
+    # number is not a postcode: "7470 Route 116, St. George, VT" is a Vermont
+    # street address, and it passed as Tasmanian.
+    if re.search(r"tas[.,]?" + r"\s*7\d{3}\b", visible):
+        return True
+    if re.search(r"\b7\d{3}[ ,]+tas\b", visible):
+        return True
+
+    return False
+    return False
 
 def discover_website(name, suburb):
     for url in candidate_domains(name)[:6]:

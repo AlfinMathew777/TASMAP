@@ -196,13 +196,63 @@ class TestSuburbNamesRepeat(unittest.TestCase):
         page = "<html><body>The Bush Inn, New Norfolk, Tasmania</body></html>"
         self.assertTrue(page_mentions(page, "The Bush Inn", "New Norfolk"))
 
-    def test_tasmanian_postcode_is_enough(self):
-        """the state owns 7000-7999, so a postcode is unambiguous."""
+    def test_tasmanian_postcode_beside_the_state_is_enough(self):
+        """A bare 7xxx is NOT enough -- see TestPostcodeNeedsAStateMarker.
+
+        "7470 Route 116, St. George, VT" is a Vermont house number and it
+        passed a golf club off as Tasmanian. The postcode must sit next to a
+        state marker.
+        """
         from enrich import page_mentions
-        page = "<html><body>Sheffield Cafe, 12 Main St, Sheffield 7306</body></html>"
+        page = "<html><body>Sheffield Cafe, 12 Main St, Sheffield TAS 7306</body></html>"
         self.assertTrue(page_mentions(page, "Sheffield Cafe", "Sheffield"))
 
     def test_a_mainland_postcode_is_not_enough(self):
         from enrich import page_mentions
         page = "<html><body>Richmond Arms, 12 Main St, Richmond 3121</body></html>"
         self.assertFalse(page_mentions(page, "Richmond Arms", "Richmond"))
+
+
+class TestSameNameDifferentTasmanianTown(unittest.TestCase):
+    """State-level evidence cannot separate two Tasmanian towns.
+
+    A full run attached theboathouse.com.au -- the Cornelian Bay Boathouse in
+    Hobart -- to a Boat House in Strahan. Both are unambiguously Tasmanian, so
+    "Tasmania" on the page proved nothing. If a page names a Tasmanian town and
+    it is not the record's, the match is refused.
+    """
+
+    def test_a_different_tasmanian_town_refuses_the_match(self):
+        from enrich import page_mentions
+        page = "<html><body>The Cornelian Bay Boathouse, Hobart, Tasmania</body></html>"
+        self.assertFalse(page_mentions(page, "The Boat House", "Strahan"))
+
+    def test_the_right_town_still_matches(self):
+        from enrich import page_mentions
+        page = "<html><body>Beach Hotel Burnie, Burnie, Tasmania</body></html>"
+        self.assertTrue(page_mentions(page, "Beach Hotel Burnie", "Burnie"))
+
+    def test_naming_no_town_is_not_a_conflict(self):
+        """5 of 12 genuine matches never name their own town, so silence is fine."""
+        from enrich import page_mentions
+        page = "<html><body>Quercus Park, Tasmania</body></html>"
+        self.assertTrue(page_mentions(page, "Quercus Park", "Longford"))
+
+
+class TestPostcodeNeedsAStateMarker(unittest.TestCase):
+    """A four-digit number is not a postcode.
+
+    "7470 Route 116, St. George, VT" is a Vermont street address. It matched a
+    bare 7xxx rule and passed a golf club off as Tasmanian.
+    """
+
+    def test_us_street_number_is_not_a_tasmanian_postcode(self):
+        from enrich import page_mentions
+        page = "<html><body>Rocky Ridge Golf Club 7470 Route 116 St. George, VT</body></html>"
+        self.assertFalse(page_mentions(page, "Rocky Ridge", "Swansea"))
+
+    def test_postcode_beside_the_state_is_accepted(self):
+        from enrich import page_mentions
+        for addr in ("Sheffield TAS 7306", "Sheffield 7306, TAS"):
+            page = f"<html><body>Sheffield Cafe, Main St, {addr}</body></html>"
+            self.assertTrue(page_mentions(page, "Sheffield Cafe", "Sheffield"), addr)
