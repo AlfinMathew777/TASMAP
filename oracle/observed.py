@@ -33,8 +33,10 @@ BLIND_QUALITY = ("robots", "blocked")     # we were prevented from looking
 # businesses. A Parks & Wildlife reserve has no commercial domain to lose, so
 # telling it that it is "losing discoverable custom" is nonsense.
 NON_COMMERCIAL_URL = ("parks.tas.gov.au", ".gov.au", "council.tas.gov.au")
-NON_COMMERCIAL_NAME = ("battery", "forest drive", "reserve", "conservation area",
-                       "state forest", "lookout", "community garden")
+# only phrases that cannot plausibly be a trading name. "battery" and
+# "reserve" were removed: Battery Point is a Hobart suburb.
+NON_COMMERCIAL_NAME = ("forest drive", "conservation area", "state forest",
+                       "state reserve", "forest reserve", "game reserve")
 
 # A 404 on a deep path is not the same finding as a site that does not exist.
 # grandchancellorhotels.com/au/hobart 404s while the hotel's own site is fine:
@@ -43,7 +45,18 @@ NON_COMMERCIAL_NAME = ("battery", "forest drive", "reserve", "conservation area"
 STALE_PATH_DEPTH = 3     # scheme//host/a/b -> deeper than a bare homepage
 
 
-def _is_non_commercial(name: str, url: str) -> bool:
+def _is_non_commercial(name: str, url: str, category: str = "") -> bool:
+    """A place, asset or public body rather than a trader.
+
+    Category is the reliable signal. The earlier name-keyword version was a
+    liability: matching BATTERY would have dropped Battery Point Dental
+    Practice and Battery Point Distillery, since Battery Point is a suburb.
+    Name keywords are kept only as a fallback for records with no category,
+    and only for phrases that cannot be a business name.
+    """
+    from entities import is_commercial
+    if category:
+        return not is_commercial(category, url)
     u, n = (url or "").lower(), (name or "").lower()
     return (any(d in u for d in NON_COMMERCIAL_URL)
             or any(k in n for k in NON_COMMERCIAL_NAME))
@@ -161,7 +174,7 @@ def discovery_collapse(con, limit: int = 20) -> list[dict]:
     marks = ",".join("?" * len(DEAD_QUALITY))
     rows = con.execute(
         f"""SELECT o.id, o.business_id, o.name, o.municipality, o.region,
-                   o.website, oi.digital_quality, oi.collected_at,
+                   o.website, o.category, oi.digital_quality, oi.collected_at,
                    COALESCE(s.demand_score, 0) AS demand
             FROM operator_intel oi
             JOIN operators o ON o.id = oi.operator_id
@@ -181,7 +194,8 @@ def discovery_collapse(con, limit: int = 20) -> list[dict]:
 
         # a reserve or forest drive is a place on the map, not a trading
         # business; it has no commercial site to lose
-        if _is_non_commercial(r["name"], url):
+        cat = r["category"] if "category" in r.keys() else ""
+        if _is_non_commercial(r["name"], url, cat):
             continue
 
         stale = _is_stale_link(r["digital_quality"], url)
