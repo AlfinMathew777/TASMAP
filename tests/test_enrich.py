@@ -25,7 +25,9 @@ JSONLD_PAGE = """
 class TestExtraction(unittest.TestCase):
     def test_jsonld_wins(self):
         facts = extract_facts(JSONLD_PAGE)
-        self.assertEqual(facts["phone"], "03 6222 1111")
+        # normalised to E.164 on the way in, and only if it is Australian:
+        # a page can carry a UK head office or a US toll-free support line.
+        self.assertEqual(facts["phone"], "+61362221111")
         self.assertEqual(facts["email"], "hi@testcafe.com.au")
         self.assertIn("Mo-Fr 08:00-16:00", facts["opening_hours"])
 
@@ -108,3 +110,67 @@ class TestSameNameDifferentState(unittest.TestCase):
         from enrich import candidate_domains
         got = " ".join(candidate_domains("The Metz Hotel"))
         self.assertIn("metz.com.au", got)
+
+
+class TestFalseMatchesFromTheRevertedRun(unittest.TestCase):
+    """The 27 wrong websites a loosened guard attached, as unit tests.
+
+    A run with a "the domain spells out the name" fallback matched
+    bridgewater.com to the town of Bridgewater, perth.com.au to the town of
+    Perth, kingspark.com to a Latrobe park, postoffice.com.au to "Post office",
+    and one generic domain to each of four differently named churches. All were
+    reverted. These tests fail if that behaviour comes back.
+    """
+
+    def test_place_name_business_needs_independent_evidence(self):
+        """"Perth" in Perth: the page saying "Perth" is circular."""
+        from enrich import page_mentions
+        page = "<html><body>Perth is a great city. Visit Perth today.</body></html>"
+        self.assertFalse(page_mentions(page, "Perth", "Perth"))
+
+    def test_generic_institution_name_is_refused(self):
+        from enrich import page_mentions
+        page = ("<html><body>St Pauls Anglican Church, service times "
+                "and parish news.</body></html>")
+        self.assertFalse(page_mentions(page, "St Pauls Anglican Church", "Devonport"))
+
+    def test_common_noun_name_is_refused(self):
+        from enrich import page_mentions
+        for name, page in (("Post office", "<html><body>Post office services</body></html>"),
+                           ("Bike track", "<html><body>Bike track information</body></html>"),
+                           ("Public Reserve", "<html><body>Public Reserve</body></html>")):
+            self.assertFalse(page_mentions(page, name, "Burnie"), f"{name} matched")
+
+    def test_tas_must_be_a_whole_word(self):
+        """a parked Indonesian domain passed because "batas " contains "tas "."""
+        from enrich import page_mentions
+        page = ("<html><body>Kings Park. pengguna tetap perlu memahami risiko, "
+                "serta menetapkan batas waktu.</body></html>")
+        self.assertFalse(page_mentions(page, "Kings Park", "Latrobe"))
+
+    def test_a_real_tasmanian_page_still_passes(self):
+        from enrich import page_mentions
+        page = ("<html><body>Shipwright's Arms Hotel, Battery Point, "
+                "Hobart, Tasmania. Trading since 1846.</body></html>")
+        self.assertTrue(page_mentions(page, "Shipwright's Arms Hotel",
+                                      "Battery Point / Salamanca"))
+
+    def test_locality_in_a_script_block_is_not_evidence(self):
+        from enrich import page_mentions
+        page = ('<html><body>Some Cafe'
+                '<script>var regions=["tasmania","hobart"];</script></body></html>')
+        self.assertFalse(page_mentions(page, "Some Cafe", "Moonah"))
+
+
+class TestPhoneValidationOnIngest(unittest.TestCase):
+    """enrichment must not store a phone number just because a page had one."""
+
+    def test_foreign_number_on_a_page_is_dropped(self):
+        from enrich import extract_facts
+        page = ('<html><body>Call us on +44 1335 330123</body></html>')
+        self.assertNotIn("phone", extract_facts(page))
+
+    def test_australian_number_is_kept_and_normalised(self):
+        from enrich import extract_facts
+        page = '<html><body><a href="tel:03 6234 5678">call</a></body></html>'
+        self.assertEqual(extract_facts(page).get("phone"), "+61362345678")

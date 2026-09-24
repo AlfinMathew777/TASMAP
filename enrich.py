@@ -115,6 +115,16 @@ def extract_facts(html):
         m = TEL_RE.search(html)
         if m:
             facts["phone"] = m.group(1).strip()
+    # A page can carry any phone number in the world -- a UK head office, a US
+    # toll-free line, a vendor's support number in a footer script. Only keep
+    # one that is actually an Australian number, normalised to E.164.
+    if facts.get("phone"):
+        from entities import validate_au_phone
+        au = validate_au_phone(facts["phone"])
+        if au:
+            facts["phone"] = au
+        else:
+            facts.pop("phone")
     m = ABN_RE.search(html)
     if m:
         facts["abn"] = "".join(m.groups())
@@ -170,38 +180,48 @@ def _visible_text(html: str) -> str:
 
 
 def page_mentions(html, name, suburb):
-    """A discovered site counts only if it provably talks about this
-    business: name tokens present AND a locality signal."""
+    """A discovered site counts only if it provably talks about THIS business.
+
+    Two conditions, both required:
+      1. every substantial word of the name appears on the page, and
+      2. an independent locality signal places it in Tasmania.
+
+    There is deliberately no fallback for "the domain spells out the name".
+    A version with one attached bridgewater.com (a US investment firm) to the
+    town of Bridgewater, perth.com.au (by then a parked spam domain) to the
+    town of Perth, kingspark.com to a Latrobe park, postoffice.com.au to "Post
+    office" in Burnie, and a single generic domain to each of four differently
+    named churches. A domain matching a name proves nothing when the name is a
+    place, a common noun, or an institution that exists in every town.
+
+    Guessing wrong is worse than leaving the field empty: a wrong website is
+    published as fact and nobody goes back to check it.
+    """
     low = html.casefold()
     tokens = [t for t in re.split(r"[^a-z0-9]+", (name or "").casefold())
               if len(t) >= 4]
     if not tokens or not all(t in low for t in tokens):
         return False
-    # A locality signal is good evidence, but demanding it threw away correct
-    # matches: princeofwaleshotel.com.au carries the full business name and
-    # never says "Battery Point" on its homepage. Many homepages put the
-    # address in a footer, a contact page, or an image.
-    locality = [(suburb or "").casefold().split(" /")[0], "tasmania", "tas ",
-                "hobart", "launceston", "devonport", "burnie"]
-    if any(sig and sig in _visible_text(html) for sig in locality):
-        return True
 
-    # Failing that, accept when the DOMAIN ITSELF spells out the business name.
-    # Somebody who registered a domain matching the full name, on a page that
-    # also carries every word of that name, is that business.
-    # ...but only when nothing on the page places the business somewhere else.
-    # "Banjos Bakery of Auckland" carries the name and is a different company;
-    # trading names repeat across cities and countries.
     visible = _visible_text(html)
+
+    # same trading name, another state or country
     if any(p in visible for p in ELSEWHERE):
         return False
 
-    # built from the FULL name, not just the long tokens: dropping short words
-    # turns "Prince of Wales Hotel" into princewaleshotel, which matches no
-    # real domain.
-    stem = re.sub(r"[^a-z0-9]", "", (name or "").casefold())
-    head = low.split("</head>")[0] if "</head>" in low else low[:4000]
-    return bool(stem) and len(tokens) >= 2 and stem in re.sub(r"[^a-z0-9]", "", head)
+    # A locality signal is evidence only when it is not the business's own
+    # name. "Perth" in the town of Perth matched perth.com.au because the page
+    # says "Perth" -- which it would, being about Perth. Circular.
+    name_low = (name or "").casefold()
+    candidates = [(suburb or "").casefold().split(" /")[0], "tasmania", "tas",
+                  "hobart", "launceston", "devonport", "burnie"]
+    independent = [c.strip() for c in candidates if c and c.strip()
+                   and c.strip() not in name_low]
+
+    # whole words only: as a substring "tas" matches the Indonesian "batas",
+    # which is how that parked domain read as Tasmanian.
+    return any(re.search(r"\b" + re.escape(sig) + r"\b", visible)
+               for sig in independent)
 
 
 def discover_website(name, suburb):
