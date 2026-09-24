@@ -68,3 +68,43 @@ class TestDiscovery(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSameNameDifferentState(unittest.TestCase):
+    """Trading names repeat across Australia. Matching one is worse than none.
+
+    princeofwaleshotel.com.au is the Prince of Wales Hotel in Nundah, QLD.
+    Battery Point has a Prince of Wales Hotel too. Attaching the Queensland
+    site to the Hobart pub would be a confident, invisible error, so discovery
+    must refuse it rather than guess.
+    """
+
+    def test_interstate_namesake_is_refused(self):
+        from enrich import page_mentions
+        qld = ("<html><head><title>Prince of Wales Hotel, Nundah, QLD</title></head>"
+               "<body>Prince of Wales Hotel in Nundah, Brisbane.</body></html>")
+        self.assertFalse(page_mentions(qld, "Prince of Wales Hotel", "Battery Point"))
+
+    def test_script_payloads_do_not_count_as_a_locality(self):
+        """a country picker or timezone table is not an address."""
+        from enrich import _visible_text
+        html = ('<html><body>Hobart pub'
+                '<script>{"name":"new zealand","code":"nz"},'
+                '{"timezone":"australia/brisbane"}</script></body></html>')
+        vis = _visible_text(html)
+        self.assertNotIn("new zealand", vis)
+        self.assertNotIn("brisbane", vis)
+        self.assertIn("hobart", vis)
+
+    def test_venue_suffix_variant_is_generated(self):
+        """the Shipwright's Arms Hotel is at shipwrightsarms.com.au."""
+        from enrich import candidate_domains
+        got = candidate_domains("Shipwright's Arms Hotel")
+        self.assertTrue(any("shipwrightsarms.com.au" in c for c in got))
+        # and early enough that discovery actually reaches it
+        self.assertLess(next(i for i, c in enumerate(got) if "shipwrightsarms.com.au" in c), 6)
+
+    def test_leading_the_is_dropped_as_a_variant(self):
+        from enrich import candidate_domains
+        got = " ".join(candidate_domains("The Metz Hotel"))
+        self.assertIn("metz.com.au", got)

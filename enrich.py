@@ -33,6 +33,17 @@ WORKERS = 8
 DEFAULT_BATCH = 150
 TLDS = [".com.au", ".au", ".com", ".net.au"]
 
+# Localities that rule a page OUT: same trading name, different city or country.
+ELSEWHERE = ("auckland", "wellington", "christchurch", "new zealand",
+             "sydney", "melbourne", "brisbane", "perth", "adelaide",
+             "canberra", "darwin", "gold coast", "newcastle nsw",
+             # address-shaped state markers. Bare "vic"/"wa"/"sa" are left out
+             # on purpose: Victoria Street is in Hobart, and two-letter codes
+             # appear inside ordinary words.
+             "queensland", "new south wales", "western australia",
+             "northern territory", "australian capital territory",
+             ", qld", ", nsw", ", vic", " qld ", " nsw ")
+
 ABN_RE = re.compile(r"ABN[:\s]*(\d{2})\s*(\d{3})\s*(\d{3})\s*(\d{3})", re.I)
 MAILTO_RE = re.compile(r'mailto:([\w.+-]+@[\w-]+\.[\w.-]+)', re.I)
 TEL_RE = re.compile(r'tel:\+?([\d\s()-]{8,15})', re.I)
@@ -113,12 +124,49 @@ def extract_facts(html):
     return facts
 
 
+# Venues are commonly registered without their type word: the Shipwright's
+# Arms Hotel is at shipwrightsarms.com.au, not shipwrightsarmshotel.com.au.
+VENUE_SUFFIXES = ("hotel", "pub", "bar", "cafe", "restaurant", "tavern",
+                  "inn", "lodge", "motel", "brewery", "distillery", "winery")
+
+
 def candidate_domains(name):
-    clean = re.sub(r"[''`]", "", (name or "").casefold())
-    base = re.sub(r"[^a-z0-9]", "", clean)
-    hyphen = re.sub(r"[^a-z0-9]+", "-", clean).strip("-")
-    stems = [s for s in dict.fromkeys([base, hyphen]) if 4 <= len(s) <= 40]
-    return [f"https://www.{stem}{tld}" for stem in stems for tld in TLDS]
+    clean = re.sub(r"[’'`]", "", (name or "").casefold())
+    words = [w for w in re.split(r"[^a-z0-9]+", clean) if w]
+
+    forms = [words]
+    # ...and the same name with a trailing venue-type word removed
+    if len(words) > 1 and words[-1] in VENUE_SUFFIXES:
+        forms.append(words[:-1])
+    # ...and with a leading "the" removed
+    for f in list(forms):
+        if len(f) > 1 and f[0] == "the":
+            forms.append(f[1:])
+
+    stems = []
+    for f in forms:
+        joined = "".join(f)
+        hyphen = "-".join(f)
+        for stem in (joined, hyphen):
+            if 4 <= len(stem) <= 40 and stem not in stems:
+                stems.append(stem)
+    # TLD-major, not stem-major: an Australian business is far likelier to be
+    # at <someothername>.com.au than at <firstguess>.net.au, and discovery only
+    # tries the first few. Ordering this way put shipwrightsarms.com.au at
+    # position 2 instead of position 9, where it was never reached.
+    return [f"https://www.{stem}{tld}" for tld in TLDS for stem in stems]
+
+
+def _visible_text(html: str) -> str:
+    """Page text with script and style payloads removed.
+
+    Matters for locality checks: a country-code picker embeds "new zealand"
+    and a timezone table embeds "australia/brisbane", neither of which says
+    anything about where the business is. Scanning raw HTML for city names
+    reads a JSON blob as an address.
+    """
+    without = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", html or "")
+    return re.sub(r"(?s)<[^>]+>", " ", without).casefold()
 
 
 def page_mentions(html, name, suburb):
@@ -129,8 +177,31 @@ def page_mentions(html, name, suburb):
               if len(t) >= 4]
     if not tokens or not all(t in low for t in tokens):
         return False
-    locality = [(suburb or "").casefold().split(" /")[0], "tasmania", "tas "]
-    return any(sig and sig in low for sig in locality)
+    # A locality signal is good evidence, but demanding it threw away correct
+    # matches: princeofwaleshotel.com.au carries the full business name and
+    # never says "Battery Point" on its homepage. Many homepages put the
+    # address in a footer, a contact page, or an image.
+    locality = [(suburb or "").casefold().split(" /")[0], "tasmania", "tas ",
+                "hobart", "launceston", "devonport", "burnie"]
+    if any(sig and sig in _visible_text(html) for sig in locality):
+        return True
+
+    # Failing that, accept when the DOMAIN ITSELF spells out the business name.
+    # Somebody who registered a domain matching the full name, on a page that
+    # also carries every word of that name, is that business.
+    # ...but only when nothing on the page places the business somewhere else.
+    # "Banjos Bakery of Auckland" carries the name and is a different company;
+    # trading names repeat across cities and countries.
+    visible = _visible_text(html)
+    if any(p in visible for p in ELSEWHERE):
+        return False
+
+    # built from the FULL name, not just the long tokens: dropping short words
+    # turns "Prince of Wales Hotel" into princewaleshotel, which matches no
+    # real domain.
+    stem = re.sub(r"[^a-z0-9]", "", (name or "").casefold())
+    head = low.split("</head>")[0] if "</head>" in low else low[:4000]
+    return bool(stem) and len(tokens) >= 2 and stem in re.sub(r"[^a-z0-9]", "", head)
 
 
 def discover_website(name, suburb):
