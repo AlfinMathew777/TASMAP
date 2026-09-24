@@ -16,7 +16,7 @@ METRICS_SQL = {
     "island": """
         SELECT 'island' AS scope,
                COUNT(*) AS businesses,
-               ROUND(100.0 * SUM(CASE WHEN website IS NULL OR website='' THEN 1 ELSE 0 END) / COUNT(*), 1) AS invisible_pct,
+               ROUND(100.0 * SUM(CASE WHEN (website IS NULL OR website='') AND COALESCE(ladder_stage,'') != 'UNKNOWN' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN COALESCE(ladder_stage,'') != 'UNKNOWN' THEN 1 ELSE 0 END),0), 1) AS invisible_pct,
                ROUND(AVG(digital_score), 1) AS avg_score,
                SUM(CASE WHEN verified_at IS NOT NULL THEN 1 ELSE 0 END) AS verified
         FROM businesses""",
@@ -24,14 +24,14 @@ METRICS_SQL = {
     "sector": """
         SELECT sector AS scope,
                COUNT(*) AS businesses,
-               ROUND(100.0 * SUM(CASE WHEN website IS NULL OR website='' THEN 1 ELSE 0 END) / COUNT(*), 1) AS invisible_pct,
+               ROUND(100.0 * SUM(CASE WHEN (website IS NULL OR website='') AND COALESCE(ladder_stage,'') != 'UNKNOWN' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN COALESCE(ladder_stage,'') != 'UNKNOWN' THEN 1 ELSE 0 END),0), 1) AS invisible_pct,
                ROUND(AVG(digital_score), 1) AS avg_score
         FROM businesses GROUP BY sector""",
     # per region
     "region": """
         SELECT region AS scope,
                COUNT(*) AS businesses,
-               ROUND(100.0 * SUM(CASE WHEN website IS NULL OR website='' THEN 1 ELSE 0 END) / COUNT(*), 1) AS invisible_pct,
+               ROUND(100.0 * SUM(CASE WHEN (website IS NULL OR website='') AND COALESCE(ladder_stage,'') != 'UNKNOWN' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN COALESCE(ladder_stage,'') != 'UNKNOWN' THEN 1 ELSE 0 END),0), 1) AS invisible_pct,
                ROUND(AVG(digital_score), 1) AS avg_score
         FROM businesses GROUP BY region""",
 }

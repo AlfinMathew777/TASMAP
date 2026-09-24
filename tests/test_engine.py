@@ -18,7 +18,7 @@ class TestScoring(unittest.TestCase):
         self.assertEqual(opps, [])
 
     def test_invisible_business_is_teach(self):
-        score, stage, opps = score_business({})
+        score, stage, opps = score_business({"discovery_tested": True})
         self.assertEqual(score, 0)
         self.assertEqual(stage, "TEACH")
         self.assertEqual(len(opps), 4)
@@ -29,7 +29,10 @@ class TestScoring(unittest.TestCase):
         self.assertEqual(stage, "BUILD")
 
     def test_blank_strings_count_as_missing(self):
-        score, _, opps = score_business({"website": "  ", "phone": ""})
+        # discovery_tested: we looked and found nothing, which is a real
+        # finding. Without it the record is UNKNOWN rather than invisible.
+        score, _, opps = score_business({"website": "  ", "phone": "",
+                                         "discovery_tested": True})
         self.assertEqual(score, 0)
         self.assertEqual(len(opps), 4)
 

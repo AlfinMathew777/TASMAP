@@ -17,6 +17,13 @@ WEIGHTS = {
 TEACH_BELOW = 30
 BUILD_BELOW = 75
 
+UNASSESSED = "UNKNOWN"     # ladder stage for a record we have never checked
+
+# Said about a business we HAVE looked for and could not find online. Never
+# say it about one we have not checked: absence of data in our copy of
+# OpenStreetMap is not a fact about the business. Shipwright's Arms Hotel,
+# trading since 1846, was labelled invisible because its OSM node carries no
+# website tag -- while shipwrightsarms.com.au was serving fine.
 OPPORTUNITY_MESSAGES = {
     "website": "Invisible online — no website. Customers searching can't find them.",
     "phone": "No phone number listed — walk-ins only, lost calls every day.",
@@ -46,8 +53,21 @@ def score_business(biz):
                 continue
         if value and str(value).strip():
             score += weight
+        elif field == "website" and not biz.get("discovery_tested"):
+            # the "no website" claim requires having looked for one. A phone
+            # number in our copy of OSM says nothing about whether the
+            # business has a site we never searched for.
+            opportunities.append(
+                "Website not yet checked — we have not searched for this "
+                "business online.")
         else:
             opportunities.append(OPPORTUNITY_MESSAGES[field])
+
+    # Nothing known AND never looked for => UNKNOWN, not "invisible".
+    if score == 0 and not biz.get("discovery_tested"):
+        return 0, UNASSESSED, [
+            "Not yet assessed — we have not searched for this business online, "
+            "so we cannot say whether it has a website."]
 
     if score < TEACH_BELOW:
         stage = "TEACH"
@@ -65,7 +85,13 @@ def find_patterns(businesses):
     opening_hours). Returns a new list of pattern dicts sorted by severity.
     """
     groups = {}
+    # A pattern is a claim about businesses ("20 of 20 retail here have no
+    # website"). Records we never checked cannot support that claim, so they
+    # are left out of both the numerator and the denominator rather than
+    # counted as absent.
     for biz in businesses:
+        if biz.get("ladder_stage") == UNASSESSED:
+            continue
         key = (biz.get("suburb") or "Unknown", biz.get("sector") or "Other")
         groups.setdefault(key, []).append(biz)
 
@@ -152,8 +178,10 @@ def aggregate_lenses(businesses, scope_label):
 def rescore_all(con):
     """Re-run scoring + pattern finding over the whole DB (the engine loop)."""
     import domesday
+    tested = {r[0] for r in con.execute("SELECT DISTINCT business_id FROM enrich_log")}
     rows = [dict(r) for r in con.execute("SELECT * FROM businesses").fetchall()]
     for row in rows:
+        row["discovery_tested"] = row["id"] in tested
         score, stage, opps = score_business(row)
         con.execute(
             "UPDATE businesses SET digital_score=?, ladder_stage=?, opportunities=?, "
