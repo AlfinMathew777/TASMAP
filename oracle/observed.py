@@ -137,6 +137,23 @@ def web_decay(con) -> dict:
     random_sample["checked"] = rn_checked
     random_sample["blocked_from_view"] = rn_blocked
 
+    # A failed HTTP fetch and a domain that no longer exists are different
+    # findings. Where DNS still resolves, somebody is paying for that domain:
+    # the likelier story is a block or a moved page, not an abandoned business.
+    try:
+        gone = con.execute("SELECT COUNT(*) FROM site_checks WHERE dns_ok=0").fetchone()[0]
+        owned = con.execute("SELECT COUNT(*) FROM site_checks WHERE dns_ok=1").fetchone()[0]
+    except Exception:
+        gone = owned = 0
+    if gone or owned:
+        obs = random_sample["observable"]
+        random_sample["confirmed_gone"] = _sample_rate(gone, obs)
+        random_sample["unreachable_but_owned"] = owned
+        random_sample["tiers"] = (
+            "two rates, not one: the domain no longer exists (unambiguous), "
+            "versus the site could not be fetched though the domain is still "
+            "registered (a block or a moved page is as likely as abandonment)")
+
     population = con.execute(
         "SELECT COUNT(*) FROM businesses WHERE website IS NOT NULL AND website!=''"
     ).fetchone()[0]

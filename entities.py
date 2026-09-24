@@ -117,3 +117,40 @@ def is_tasmanian_phone(raw: str | None) -> bool:
     """Tasmanian landlines sit in the 03 area code; mobiles are national."""
     e164 = validate_au_phone(raw)
     return bool(e164) and (e164.startswith("+613") or e164.startswith("+614"))
+
+
+# --------------------------------------------------------------------------
+# Does the domain still exist?
+# --------------------------------------------------------------------------
+def domain_resolves(url: str | None) -> bool | None:
+    """True if the hostname has a DNS record, False if it does not, None if
+    the lookup itself failed (no network, timeout) and we simply do not know.
+
+    This separates two very different findings that both look like a dead
+    website over HTTP:
+
+      * DNS does not resolve  -> the domain is gone. The business let it
+        lapse, and nobody can reach them at that address. A real finding.
+      * DNS resolves but HTTP fails -> somebody still owns and pays for that
+        domain. The likelier explanations are a firewall, a bot block, or a
+        moved page. Calling that "this business has no website" overstates
+        what we saw.
+
+    Returning None rather than False on a lookup error matters: a flat
+    network makes every domain look dead, and absence of evidence is not
+    evidence of absence.
+    """
+    import socket
+    from urllib.parse import urlparse
+    if not url:
+        return None
+    host = (urlparse(url if "//" in url else "http://" + url).hostname or "").strip()
+    if not host:
+        return None
+    try:
+        socket.getaddrinfo(host, None)
+        return True
+    except socket.gaierror:
+        return False          # no such name
+    except Exception:
+        return None           # our lookup broke, not their domain
