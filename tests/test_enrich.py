@@ -174,3 +174,35 @@ class TestPhoneValidationOnIngest(unittest.TestCase):
         from enrich import extract_facts
         page = '<html><body><a href="tel:03 6234 5678">call</a></body></html>'
         self.assertEqual(extract_facts(page).get("phone"), "+61362345678")
+
+
+class TestSuburbNamesRepeat(unittest.TestCase):
+    """A suburb name is not evidence of a state.
+
+    Batch 2 attached governorslodgeresort.com.au to a Kingston business. That
+    hotel is on Norfolk Island, whose capital is also called Kingston. Ten of
+    the other eleven matches said "Tasmania" outright, so the state-level
+    signal is required and the bare suburb no longer counts.
+    """
+
+    def test_shared_suburb_name_alone_is_not_enough(self):
+        from enrich import page_mentions
+        page = ("<html><body>Governors Lodge Resort Hotel, Kingston. "
+                "Norfolk Island accommodation.</body></html>")
+        self.assertFalse(page_mentions(page, "Governors Lodge Resort Hotel", "Kingston"))
+
+    def test_state_name_is_enough(self):
+        from enrich import page_mentions
+        page = "<html><body>The Bush Inn, New Norfolk, Tasmania</body></html>"
+        self.assertTrue(page_mentions(page, "The Bush Inn", "New Norfolk"))
+
+    def test_tasmanian_postcode_is_enough(self):
+        """the state owns 7000-7999, so a postcode is unambiguous."""
+        from enrich import page_mentions
+        page = "<html><body>Sheffield Cafe, 12 Main St, Sheffield 7306</body></html>"
+        self.assertTrue(page_mentions(page, "Sheffield Cafe", "Sheffield"))
+
+    def test_a_mainland_postcode_is_not_enough(self):
+        from enrich import page_mentions
+        page = "<html><body>Richmond Arms, 12 Main St, Richmond 3121</body></html>"
+        self.assertFalse(page_mentions(page, "Richmond Arms", "Richmond"))

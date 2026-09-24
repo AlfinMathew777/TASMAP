@@ -179,6 +179,10 @@ def _visible_text(html: str) -> str:
     return re.sub(r"(?s)<[^>]+>", " ", without).casefold()
 
 
+def word_re(term: str) -> str:
+    """Whole-word regex for a locality term."""
+    return r"\b" + re.escape(term) + r"\b"
+
 def page_mentions(html, name, suburb):
     """A discovered site counts only if it provably talks about THIS business.
 
@@ -213,16 +217,22 @@ def page_mentions(html, name, suburb):
     # name. "Perth" in the town of Perth matched perth.com.au because the page
     # says "Perth" -- which it would, being about Perth. Circular.
     name_low = (name or "").casefold()
-    candidates = [(suburb or "").casefold().split(" /")[0], "tasmania", "tas",
-                  "hobart", "launceston", "devonport", "burnie"]
-    independent = [c.strip() for c in candidates if c and c.strip()
-                   and c.strip() not in name_low]
+    # A bare suburb name is NOT enough. Governors Lodge Resort matched on
+    # "Kingston" -- a Hobart suburb, and also the capital of Norfolk Island,
+    # where that hotel actually is. Suburb names repeat across Australia and
+    # beyond; the state does not. Of eleven genuine matches in one batch, ten
+    # said "Tasmania" outright, so requiring an unambiguous signal costs
+    # almost nothing and removes the whole ambiguous-suburb failure mode.
+    candidates = ["tasmania", "tas", "hobart", "launceston", "devonport", "burnie"]
+    independent = [c for c in candidates if c not in name_low]
 
     # whole words only: as a substring "tas" matches the Indonesian "batas",
-    # which is how that parked domain read as Tasmanian.
-    return any(re.search(r"\b" + re.escape(sig) + r"\b", visible)
-               for sig in independent)
+    # which is how a parked domain at perth.com.au read as Tasmanian.
+    if any(re.search(word_re(sig), visible) for sig in independent):
+        return True
 
+    # a Tasmanian postcode is unambiguous: the state owns 7000-7999
+    return bool(re.search(r"\b7\d{3}\b", visible))
 
 def discover_website(name, suburb):
     for url in candidate_domains(name)[:6]:
