@@ -80,3 +80,33 @@ class TestBedsSemantics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHobartGazetteer(unittest.TestCase):
+    """West-bank central Hobart must not snap across the Derwent to Bellerive.
+
+    The gazetteer had no central-Hobart anchors, so nearest_town matched
+    Salamanca and CBD businesses to Bellerive by straight-line distance --
+    ignoring the river. 2,265 records were mislabelled.
+    """
+
+    def test_salamanca_is_battery_point_not_bellerive(self):
+        from towns import nearest_town
+        town, region, _ = nearest_town(-42.887, 147.334)   # Inka Gallery
+        self.assertNotEqual(town, "Bellerive / Eastern Shore")
+        self.assertEqual(town, "Battery Point / Salamanca")
+
+    def test_cbd_waterfront_is_west_bank(self):
+        from towns import nearest_town
+        town, _, _ = nearest_town(-42.879, 147.334)        # Gasworks precinct
+        self.assertIn(town, ("Hobart CBD", "Glebe", "Battery Point / Salamanca"))
+
+    def test_real_bellerive_still_resolves_east_bank(self):
+        from towns import nearest_town
+        town, _, _ = nearest_town(-42.874, 147.370)
+        self.assertEqual(town, "Bellerive / Eastern Shore")
+
+    def test_howrah_unaffected(self):
+        from towns import nearest_town
+        town, _, _ = nearest_town(-42.888, 147.408)
+        self.assertEqual(town, "Howrah / Rokeby")

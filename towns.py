@@ -6,7 +6,18 @@ centres; assignment is nearest-town, so precision beyond ~1km is not needed.
 import math
 
 TOWNS = [
-    # Greater Hobart (CBD handled separately by suburb boxes)
+    # Greater Hobart -- central, west-bank suburbs. These were missing, so
+    # nearest_town snapped Salamanca/CBD businesses across the Derwent to
+    # Bellerive (a straight line ignores the river). 2,265 records were
+    # mislabelled. East-bank anchors (Bellerive, Lindisfarne, Howrah) stay.
+    ("Hobart CBD", "Greater Hobart", -42.8826, 147.3257),
+    ("Battery Point / Salamanca", "Greater Hobart", -42.8880, 147.3340),
+    ("Sandy Bay", "Greater Hobart", -42.9030, 147.3280),
+    ("South Hobart", "Greater Hobart", -42.8956, 147.3090),
+    ("West Hobart", "Greater Hobart", -42.8820, 147.3120),
+    ("North Hobart", "Greater Hobart", -42.8720, 147.3160),
+    ("New Town", "Greater Hobart", -42.8577, 147.3050),
+    ("Glebe", "Greater Hobart", -42.8770, 147.3270),
     ("Glenorchy", "Greater Hobart", -42.833, 147.276),
     ("Moonah", "Greater Hobart", -42.856, 147.297),
     ("Kingston", "Greater Hobart", -42.977, 147.308),
