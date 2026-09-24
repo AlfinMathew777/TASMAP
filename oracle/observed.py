@@ -181,6 +181,49 @@ def web_decay(con) -> dict:
     }
 
 
+def _base_serves(url: str) -> bool:
+    """True if the URL's base domain (scheme://host/) returns a real page.
+
+    A 404 on a deep path is not an absent website when the homepage works:
+    grandchancellorhotels.com/au/hobart 404s while grandchancellorhotels.com
+    serves fine. Such a business is not invisible; we just hold a stale path.
+    """
+    import urllib.request
+    from urllib.parse import urlparse
+    if not url:
+        return False
+    pu = urlparse(url if "//" in url else "http://" + url)
+    base = f"{pu.scheme or 'https'}://{pu.netloc}/"
+    hdrs = {"User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                           "AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/124.0.0.0 Safari/537.36"),
+            "Accept-Language": "en-AU,en;q=0.9"}
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(base, headers=hdrs), timeout=10)
+        return r.status == 200 and len(r.read(2000)) > 500
+    except Exception:
+        return False
+
+
+def _live_namesake_ids(con) -> set:
+    """business_ids sharing a normalised name with a record that HAS a website.
+
+    Puddleduck Vineyard appears three times; one carries the live
+    puddleduck.com.au. The dead-domain duplicate must not be reported as an
+    invisible business in its own right.
+    """
+    import re
+    norm = lambda x: re.sub(r"[^a-z0-9]", "", (x or "").lower())
+    live, all_rows = {}, []
+    for r in con.execute("SELECT id, name, website FROM businesses"):
+        n = norm(r["name"])
+        all_rows.append((r["id"], n, r["website"]))
+        if (r["website"] or "").strip():
+            live[n] = True
+    return {bid for bid, n, site in all_rows
+            if n in live and not (site or "").strip()}
+
+
 def discovery_collapse(con, limit: int = 20) -> list[dict]:
     """businesses whose website we PROVED dead, sitting in real demand.
 
@@ -204,6 +247,7 @@ def discovery_collapse(con, limit: int = 20) -> list[dict]:
             LIMIT ?""", (*DEAD_QUALITY, limit)).fetchall()
 
     check_at = (date.today() + timedelta(days=CHECK_DAYS)).isoformat()
+    dup_ids = _live_namesake_ids(con)
     out = []
     for r in rows:
         observed_on = (r["collected_at"] or "")[:10]
@@ -215,7 +259,15 @@ def discovery_collapse(con, limit: int = 20) -> list[dict]:
         if _is_non_commercial(r["name"], url, cat):
             continue
 
+        # a duplicate of a business that is already online is not itself invisible
+        if r["business_id"] in dup_ids:
+            continue
+
         stale = _is_stale_link(r["digital_quality"], url)
+        # a dead deep-link whose homepage serves is a stale path, not an
+        # absent website -- the business is online, we just hold a bad URL
+        if stale and _base_serves(url):
+            continue
         # confidence reflects demand strength only; the dead url is observed fact
         confidence = round(min(0.55 + r["demand"] / 250, 0.9), 2)
         if stale:

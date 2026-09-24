@@ -60,6 +60,31 @@ _ROOMS = re.compile(r"\b(\d{2,4})\s*[- ]?\s*(?:room|suite|key|bed)s?\b",
                     re.IGNORECASE)
 
 
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
+
+MAX_AGE_DAYS = 90     # a "development pipeline" is current news, not history
+
+
+def _age_days(pubdate: str):
+    """Days since an RSS pubDate string, or None if it cannot be parsed."""
+    if not pubdate:
+        return None
+    dt = None
+    try:
+        dt = parsedate_to_datetime(pubdate)          # RFC 2822 (real RSS)
+    except Exception:
+        dt = None
+    if dt is None:
+        try:
+            dt = datetime.fromisoformat(pubdate[:19])  # ISO fallback
+        except Exception:
+            return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - dt).days
+
+
 def ensure_table(con):
     con.executescript(SCHEMA)
     con.commit()
@@ -108,6 +133,11 @@ def spillover(rooms_est):
             "note": MODEL_NOTE}
 
 
+def _recent(query: str) -> str:
+    """Bias Google News RSS toward the last 90 days at the source."""
+    return urllib.parse.quote(f"{query} when:90d")
+
+
 def fetch_items():
     """Live fetch from Google News RSS (network). Kept separate from ingest
     so tests inject items instead."""
@@ -115,7 +145,7 @@ def fetch_items():
     import urllib.request
     out, seen = [], set()
     for q in QUERIES:
-        url = NEWS_RSS.format(query=urllib.parse.quote(q))
+        url = NEWS_RSS.format(query=_recent(q))
         try:
             req = urllib.request.Request(
                 url, headers={"User-Agent": "TasMap/0.1 (local dev)"})
@@ -145,6 +175,12 @@ def ingest(con, items=None):
     for item in items:
         title = item.get("title") or ""
         if not is_pipeline_signal(title):
+            continue
+        # a story from 2019 is not pipeline. Drop anything older than the
+        # window, and drop undated items too -- an unparseable date on a
+        # "development" feed is not worth trusting as current.
+        age = _age_days(item.get("published"))
+        if age is None or age > MAX_AGE_DAYS:
             continue
         town, region = match_town(title)
         cur = con.execute(

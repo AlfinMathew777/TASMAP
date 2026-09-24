@@ -25,6 +25,16 @@ from urllib.parse import urlparse
 from db import init_db
 
 USER_AGENT = "TasMapBot/0.1 (+local dev; business data enrichment)"
+# Full desktop headers. A minimal client is refused by some hosts behind a
+# CDN/WAF; a re-probe of 40 dead-marked sites found ~5% recover with these
+# (e.g. Southport Caravan Park). The vast majority of dead readings are DNS
+# failures, which no header can fix -- so this helps at the margin, honestly.
+BROWSER_HEADERS = {
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-AU,en;q=0.9",
+}
 TIMEOUT = 10
 # robotparser.read() uses urlopen with no timeout and can hang a worker
 # forever on an unresponsive host — a global default closes that hole.
@@ -77,7 +87,7 @@ def fetch(url):
         pass  # unreadable robots.txt -> proceed politely anyway
     try:
         req = urllib.request.Request(url if "://" in url else "https://" + url,
-                                     headers={"User-Agent": USER_AGENT})
+                                     headers=BROWSER_HEADERS)
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             if "text/html" not in (resp.headers.get("Content-Type") or ""):
                 return None

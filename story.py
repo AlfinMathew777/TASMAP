@@ -145,11 +145,17 @@ def _villain(page: dict) -> str:
     worst = [t for t in (f.get("worst_towns") or []) if t.get("town")]
     if worst:
         w = worst[0]
-        if w.get("total") is not None and w.get("invisible") is not None:
+        # A "worst town" callout needs a sample worth naming. Sandy Bay with
+        # 6 businesses, 5 invisible, is noise dressed as a headline -- and
+        # often an artifact of a locality that did not link its surrounds.
+        MIN_CALLOUT = 20
+        if (w.get("total") is not None and w.get("invisible") is not None
+                and w["total"] >= MIN_CALLOUT):
             parts.append(f"It is worst in {w['town']}. Of {_fmt_int(w['total'])} businesses there, "
                          f"{_fmt_int(w['invisible'])} have no real web presence.")
         else:
-            parts.append(f"It is worst in {w['town']}.")
+            parts.append("It is worst in the smaller towns, where a single "
+                         "closed shopfront moves the whole street.")
     parts.append("Every one of them loses customers they never even meet.")
     return " ".join(parts)
 

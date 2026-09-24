@@ -44,13 +44,18 @@ class TestSpillover(unittest.TestCase):
 
 
 class TestIngestAndReport(unittest.TestCase):
+    from datetime import datetime, timedelta, timezone
+    _recent = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+    _old = "Wed, 16 Oct 2019 07:00:00 GMT"
     ITEMS = [
         {"title": "New 120-room hotel approved for Hobart waterfront",
-         "url": "https://ex.example/1", "published": "2026-08-01"},
+         "url": "https://ex.example/1", "published": _recent},
         {"title": "Devonport pub wins award",  # no dev words -> filtered out
-         "url": "https://ex.example/2", "published": "2026-08-01"},
+         "url": "https://ex.example/2", "published": _recent},
         {"title": "Resort development proposed near Coles Bay",
-         "url": "https://ex.example/3", "published": "2026-08-02"},
+         "url": "https://ex.example/3", "published": _recent},
+        {"title": "Historic hotel development approved in 2019",  # too old -> filtered
+         "url": "https://ex.example/4", "published": _old},
     ]
 
     def test_ingest_filters_and_dedupes(self):

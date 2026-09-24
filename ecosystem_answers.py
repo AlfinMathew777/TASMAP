@@ -64,11 +64,17 @@ def accommodation_balance(con):
         "question_ids": "33-35, 648-650",
         "high_demand_low_capacity": [
             {"town": t["suburb"], "est_visitors_month": t["est_visitors_month"],
-             "beds_businesses": t["accom"]} for t in under],
+             "registered_commercial_accom": t["accom"],
+             "short_stay": "unmeasured"} for t in under],
         "capacity_but_low_demand": [
             {"town": t["suburb"], "accommodation": t["accom"],
              "est_visitors_month": t["est_visitors_month"]} for t in over],
-        "note": "Visitor estimate is a modelled region-to-town split, not observed dispersal.",
+        "note": ("Visitor estimate is a modelled region-to-town split, not observed "
+                 "dispersal. Counts are REGISTERED COMMERCIAL accommodation only "
+                 "(hotels/motels on the map); short-stay (Airbnb/Stayz) is not yet "
+                 "measured, so a town showing 0 means 0 commercial beds on record, "
+                 "NOT 0 places to stay. Do not treat it as a demand-capture gap until "
+                 "short-stay data is merged."),
     }
 
 
@@ -163,7 +169,7 @@ if __name__ == "__main__":
     a = answer_all(con)
     print("HIGH-DEMAND / LOW-CAPACITY towns:")
     for t in a["accommodation_balance"]["high_demand_low_capacity"][:5]:
-        print(f"  {t['town']:24} ~{t['est_visitors_month']:>6}/mo, {t['beds_businesses']} accom")
+        print(f"  {t['town']:24} ~{t['est_visitors_month']:>6}/mo, {t['registered_commercial_accom']} commercial accom (short-stay unmeasured)")
     print("\nCAPTURE GAPS (flow high, capture weak):")
     for t in a["capture_gaps"]["towns"][:5]:
         print(f"  {t['town']:24} ~{t['est_visitors_month']:>6}/mo, {t['invisible_pct']}% invisible")

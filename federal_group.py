@@ -18,6 +18,16 @@ from dataclasses import dataclass
 import sector_analysis
 
 VISITOR_SECTORS = ("Tourism", "Hospitality")
+
+# A Federal Group hotel or casino does not compete with a drive-through for the
+# same custom. Excluding these keeps the competitive set meaningful instead of
+# ranking Subway and KFC against Wrest Point.
+NON_COMPETING_CATEGORIES = frozenset({
+    "fast food restaurant", "fast food", "takeaway", "takeaway shop",
+    "hamburger restaurant", "sandwich shop", "chicken restaurant",
+    "pizza delivery", "pizza takeaway", "fish and chips takeaway",
+    "atms", "atm", "convenience store", "petrol station", "gas station",
+})
 EARTH_RADIUS_KM = 6371.0088
 
 
@@ -131,6 +141,8 @@ def competitive_set(con, lat, lon, radius_km, exclude_id=None):
     for r in rows:
         if exclude_id is not None and r["id"] == exclude_id:
             continue
+        if (r.get("category") or "").strip().lower() in NON_COMPETING_CATEGORIES:
+            continue                      # a hotel does not compete with KFC
         d = haversine_km(lat, lon, r["lat"], r["lon"])
         if d <= radius_km:
             comps.append({**r, "distance_km": round(d, 2)})
