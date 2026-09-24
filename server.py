@@ -1144,9 +1144,33 @@ def lan_ip():
         return "<your-LAN-IP>"
 
 
+def _warn_if_empty():
+    """Say so when the database has no data.
+
+    tasmap.db is not in git, and SQLite's CREATE TABLE IF NOT EXISTS quietly
+    creates an empty one when the real file is missing. The server then starts
+    perfectly and serves a blank map, with nothing in any log to search for.
+    """
+    try:
+        con = connect()
+        n = con.execute("SELECT COUNT(*) FROM businesses").fetchone()[0]
+        con.close()
+    except Exception:
+        return
+    if n:
+        print(f"  {n:,} businesses loaded")
+        return
+    print("")
+    print("  WARNING: the database is EMPTY - the map will show nothing.")
+    print("  tasmap.db is not stored in git. Put the real file next to")
+    print("  server.py, or run `python doctor.py` for a full check.")
+    print("")
+
+
 def main():
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"TasMap running at http://localhost:{PORT}")
+    _warn_if_empty()
     print(f"Field app (phone, same Wi-Fi): http://{lan_ip()}:{PORT}/field.html")
     server.serve_forever()
 

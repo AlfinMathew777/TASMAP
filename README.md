@@ -70,6 +70,18 @@ export TASMAP_PYLIBS=/your/path        # bash
 $env:TASMAP_PYLIBS = "C:/pylibs"       # PowerShell
 ```
 
+**Map loads but shows nothing?** That is almost always the database. Run:
+
+```bash
+python doctor.py
+```
+
+It checks your Python version, whether `tasmap.db` is in the right place and
+actually has data, whether the port is free, and confirms no API keys are
+needed. The usual cause is that `tasmap.db` was not put beside `server.py`,
+so SQLite quietly created an empty one and the server started normally with a
+blank map.
+
 Run the tests before and after any change:
 
 ```bash
