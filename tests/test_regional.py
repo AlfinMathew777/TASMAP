@@ -248,3 +248,29 @@ class TestEpaAir(unittest.TestCase):
         con = _db()
         res = ea.ingest(con, features=self._feats())
         self.assertIn("reading", res["period"])     # labelled a snapshot, not an annual stat
+
+
+class TestSportFacilities(unittest.TestCase):
+    def test_only_facility_categories_counted(self):
+        from ingest_sport_facilities import FACILITY_CATEGORIES
+        # facilities in, retail/services/noise out
+        self.assertIn("golf course", FACILITY_CATEGORIES)
+        self.assertIn("gym", FACILITY_CATEGORIES)
+        self.assertNotIn("sporting goods", FACILITY_CATEGORIES)
+        self.assertNotIn("recreational vehicle dealer", FACILITY_CATEGORIES)
+        self.assertNotIn("swimming pool contractor", FACILITY_CATEGORIES)
+
+    def test_metric_is_sport_domain_with_observed_grade(self):
+        from db import init_db
+        import ingest_sport_facilities as sf
+        con = init_db()
+        try:
+            sf.ingest(con)
+            from regions_lga import metrics_for
+            m = [x for x in metrics_for(con, "Hobart") if x["metric"] == "sport_rec_venues"]
+        finally:
+            con.close()
+        self.assertTrue(m)
+        self.assertEqual(m[0]["domain"], "sport")
+        self.assertEqual(m[0]["grade"], "observed")
+        self.assertIn("mapped", m[0]["label"].lower())

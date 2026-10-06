@@ -47,6 +47,8 @@ SOURCE_CATALOG = (
      "Modelled adult health risk factors (smoking, obesity, distress) by LGA."),
     ("epa_air", "EPA Tasmania air quality", "environment", 3,
      "Indicative PM2.5 from the BLANkET network, mapped to councils with a station."),
+    ("sport_facilities", "Sport & recreation venues", "sport", 24 * 35,
+     "Count of mapped sport/recreation venues per LGA (OSM/Overture; AusPlay has no LGA data)."),
     ("field", "Field verification", "field", 24 * 183,
      "Human-verified canonical facts."),
     ("backup", "Database backup", "operations", 24,
