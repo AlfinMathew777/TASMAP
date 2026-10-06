@@ -1,0 +1,148 @@
+"""Council profiles, rankings and comparisons over the regional layer.
+
+The hard part of a public-data platform is not storing numbers -- it is
+comparing them honestly. This module encodes the integrity rules the brief
+insists on, so the dashboards and any AI answer inherit them for free:
+
+  * rank only councils that have a comparable value for the SAME period;
+  * missing values (not-available / not-applicable / suppressed) are excluded
+    from ranks and listed separately -- never treated as zero;
+  * a higher value is not automatically "better": ranking is neutral unless a
+    documented direction is given;
+  * percentage indicators are compared in percentage POINTS, not percent;
+  * two series moving together is never reported as one causing the other;
+  * no composite "best council" score is invented.
+"""
+from __future__ import annotations
+
+from regions_lga import LGAS, LGA_NAMES, metrics_for
+
+# metrics whose unit is a percentage -> compared in percentage points
+_PCT_UNITS = ("%", "percent", "per cent", "percentage")
+
+# metrics with a documented, non-controversial "good" direction. Anything not
+# listed is ranked neutrally (ordered, but not labelled better/worse).
+DIRECTION = {
+    # none asserted yet: population size, density, growth are not "good" or
+    # "bad" on their own. Left deliberately empty until a direction is
+    # documented and approved, per the brief.
+}
+
+
+def _is_pct(unit: str | None) -> bool:
+    return (unit or "").strip().lower() in _PCT_UNITS
+
+
+def council_profile(con, lga: str) -> dict:
+    """Every stored metric for one council, grouped by topic, with citations."""
+    if lga not in LGA_NAMES:
+        raise ValueError(f"unknown LGA: {lga!r}")
+    by_topic: dict[str, list] = {}
+    for m in metrics_for(con, lga):
+        by_topic.setdefault(m["domain"] or "other", []).append({
+            "metric": m["metric"], "label": m["label"], "value": m["value"],
+            "unit": m["unit"], "period": m["period"],
+            "available": m["value"] is not None,
+            "source": m["source"], "source_url": m["source_url"],
+            "grade": m["grade"],
+            "citation": _citation(m),
+        })
+    return {"lga": lga, "topics": by_topic}
+
+
+def _citation(m: dict) -> str:
+    bits = [m["label"]]
+    if m["period"]:
+        bits.append(f"({m['period']})")
+    if m["source"]:
+        bits.append(f"- {m['source']}")
+    return " ".join(bits)
+
+
+def rank_councils(con, metric: str, period: str | None = None) -> dict:
+    """Rank councils on one metric for one period, honestly.
+
+    Returns councils WITH a comparable value, ordered, plus the councils whose
+    value is missing (listed, not ranked), plus the metadata a reader needs to
+    interpret the ranking: the period, the number of entities with data, the
+    unit, and whether a 'better' direction is even defined.
+    """
+    rows = con.execute(
+        """SELECT lga, value, unit, period, label, source
+           FROM regional_metrics WHERE metric=?""" +
+        (" AND period=?" if period else ""),
+        ((metric, period) if period else (metric,))).fetchall()
+    if not rows:
+        return {"metric": metric, "period": period, "ranked": [],
+                "missing": [], "with_data": 0, "note": "no data for this metric"}
+
+    # pick a single comparable period if not pinned: the one most councils share
+    if period is None:
+        from collections import Counter
+        period = Counter(r["period"] for r in rows).most_common(1)[0][0]
+        rows = [r for r in rows if r["period"] == period]
+
+    unit = rows[0]["unit"]
+    label = rows[0]["label"]
+    have = [r for r in rows if r["value"] is not None]
+    missing = sorted(r["lga"] for r in rows if r["value"] is None)
+
+    direction = DIRECTION.get(metric)             # None => neutral
+    # order descending by value; 'better' is only asserted when documented
+    have.sort(key=lambda r: r["value"], reverse=True)
+    ranked = []
+    last_val, last_rank = None, 0
+    for i, r in enumerate(have, start=1):
+        rank = last_rank if r["value"] == last_val else i   # ties share a rank
+        ranked.append({"rank": rank, "lga": r["lga"], "value": r["value"]})
+        last_val, last_rank = r["value"], rank
+
+    return {
+        "metric": metric, "label": label, "unit": unit, "period": period,
+        "with_data": len(have), "of_councils": len(LGAS),
+        "direction": direction or "neutral (no documented 'better' direction)",
+        "is_percentage": _is_pct(unit),
+        "ranked": ranked,
+        "missing": missing,
+        "note": ("Ranked only councils with a value for this period. Missing "
+                 "councils are listed separately, not counted as zero. A higher "
+                 "value is not assumed better."),
+    }
+
+
+def compare(con, lgas: list[str], metric: str, period: str | None = None) -> dict:
+    """Compare chosen councils on one metric, with period alignment and the
+    correct difference measure. Refuses to compute a gap across mismatched
+    periods."""
+    bad = [x for x in lgas if x not in LGA_NAMES]
+    if bad:
+        raise ValueError(f"unknown LGA(s): {bad}")
+    picked = []
+    periods = set()
+    unit = None
+    for lga in lgas:
+        rows = [m for m in metrics_for(con, lga) if m["metric"] == metric
+                and (period is None or m["period"] == period)]
+        if not rows:
+            picked.append({"lga": lga, "value": None, "period": None,
+                           "available": False})
+            continue
+        r = rows[0]
+        unit = r["unit"]
+        periods.add(r["period"])
+        picked.append({"lga": lga, "value": r["value"], "period": r["period"],
+                       "available": r["value"] is not None})
+
+    aligned = len(periods) <= 1
+    out = {
+        "metric": metric, "unit": unit, "entities": picked,
+        "periods_aligned": aligned,
+        "measure": "percentage points" if _is_pct(unit) else "difference",
+    }
+    if not aligned:
+        out["warning"] = ("Selected councils report this metric for different "
+                          "periods " + str(sorted(periods)) + "; a like-for-like "
+                          "gap is not shown.")
+    out["caveat"] = ("Two values differing, or two trends moving together, does "
+                     "not establish that one causes the other.")
+    return out

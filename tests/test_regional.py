@@ -97,5 +97,67 @@ class TestXlsxReader(unittest.TestCase):
         self.assertIsNone(xlsx.num("n.a."))
 
 
+class TestRankingIntegrity(unittest.TestCase):
+    """the brief's comparison rules, encoded and enforced."""
+
+    def _seed(self):
+        con = _db()
+        # three councils, one with a suppressed (None) value
+        store_metric(con, "Hobart", "rate", "Some rate", 10.0, unit="%",
+                     period="2024", domain="health", source="s")
+        store_metric(con, "Burnie", "rate", "Some rate", 25.0, unit="%",
+                     period="2024", domain="health", source="s")
+        store_metric(con, "Devonport", "rate", "Some rate", None, unit="%",
+                     period="2024", domain="health", source="s")
+        con.commit()
+        return con
+
+    def test_suppressed_excluded_from_rank_and_listed(self):
+        from regional_report import rank_councils
+        con = self._seed()
+        r = rank_councils(con, "rate", "2024")
+        self.assertEqual(r["with_data"], 2)
+        self.assertIn("Devonport", r["missing"])
+        self.assertNotIn("Devonport", [x["lga"] for x in r["ranked"]])
+
+    def test_percentage_metric_uses_percentage_points(self):
+        from regional_report import compare
+        con = self._seed()
+        c = compare(con, ["Hobart", "Burnie"], "rate", "2024")
+        self.assertEqual(c["measure"], "percentage points")
+
+    def test_mismatched_periods_refuse_a_gap(self):
+        from regional_report import compare
+        con = _db()
+        store_metric(con, "Hobart", "m", "M", 10.0, period="2024", source="s")
+        store_metric(con, "Burnie", "m", "M", 20.0, period="2019", source="s")
+        con.commit()
+        c = compare(con, ["Hobart", "Burnie"], "m")   # no period pinned
+        self.assertFalse(c["periods_aligned"])
+        self.assertIn("warning", c)
+
+    def test_ranking_direction_is_neutral_by_default(self):
+        from regional_report import rank_councils
+        con = self._seed()
+        r = rank_councils(con, "rate", "2024")
+        self.assertIn("neutral", r["direction"])
+
+    def test_ties_share_a_rank(self):
+        from regional_report import rank_councils
+        con = _db()
+        for lga in ("Hobart", "Burnie"):
+            store_metric(con, lga, "m", "M", 50.0, period="2024", source="s")
+        store_metric(con, "Devonport", "m", "M", 10.0, period="2024", source="s")
+        con.commit()
+        r = rank_councils(con, "m", "2024")
+        ranks = {x["lga"]: x["rank"] for x in r["ranked"]}
+        self.assertEqual(ranks["Hobart"], ranks["Burnie"])   # tie
+
+    def test_compare_caveat_mentions_causation(self):
+        from regional_report import compare
+        con = self._seed()
+        c = compare(con, ["Hobart", "Burnie"], "rate", "2024")
+        self.assertIn("cause", c["caveat"].lower())
+
 if __name__ == "__main__":
     unittest.main()

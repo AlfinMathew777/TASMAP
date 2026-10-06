@@ -736,6 +736,28 @@ def post_field_update(con, body):
     return {"verified": biz_id, "outcome": outcome}
 
 
+def api_region_rank(con, params):
+    """Rank councils on one metric. ?metric=erp_population&period=2024"""
+    import regional_report
+    metric = (params.get("metric") or [None])[0]
+    period = (params.get("period") or [None])[0]
+    if not metric:
+        return {"error": "metric required"}
+    return regional_report.rank_councils(con, metric, period)
+
+
+def api_region_profile(con, params):
+    """One council's metrics by topic. ?lga=Launceston"""
+    import regional_report
+    lga = (params.get("lga") or [None])[0]
+    if not lga:
+        return {"error": "lga required"}
+    try:
+        return regional_report.council_profile(con, lga)
+    except ValueError as e:
+        return {"error": str(e)}
+
+
 def api_region_metrics(con, params):
     """Regional (LGA) metrics. ?lga=<name> for one council, else the roster."""
     import regions_lga
@@ -867,6 +889,8 @@ ROUTES = {
     "/api/web_decay": lambda con, params: oracle_observed.web_decay(con),
     "/api/council": api_council,
     "/api/region": api_region_metrics,
+    "/api/region/rank": api_region_rank,
+    "/api/region/profile": api_region_profile,
     "/api/data_health": api_data_health,
     "/api/abr_layer": api_abr_layer,
     "/api/abr_postcode": api_abr_postcode,
