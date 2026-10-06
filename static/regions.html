@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TasMap — Regional data (councils)</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif;
+         margin: 0; padding: 0; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 18px 80px; }
+  h1 { font-family: "Space Grotesk", Inter, sans-serif; font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--ink-dim); margin: 0 0 24px; font-size: 14px; }
+  .bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 22px; }
+  select { background: var(--bg-card); color: var(--ink); border: 1px solid #24363f;
+           border-radius: 8px; padding: 9px 12px; font-size: 14px; min-width: 190px; }
+  label { color: var(--ink-dim); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--bg-card); border: 1px solid #1d2a32; border-radius: 12px; padding: 18px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;
+             color: var(--moss); margin: 0 0 14px; }
+  .topic { font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+           color: var(--sea); margin: 14px 0 6px; }
+  .metric { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0;
+            border-bottom: 1px dashed #1b2830; align-items: baseline; }
+  .metric:last-child { border-bottom: none; }
+  .mlabel { color: var(--ink); font-size: 14px; }
+  .mval { font-family: "IBM Plex Mono", monospace; color: var(--moss); font-weight: 600; white-space: nowrap; }
+  .mna { color: var(--ink-faint); font-style: italic; }
+  .cite { color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #1b2830; }
+  th { color: var(--ink-dim); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+  td.num { font-family: "IBM Plex Mono", monospace; text-align: right; color: var(--ink); }
+  tr.me td { color: var(--moss); }
+  .note { color: var(--ink-faint); font-size: 12px; margin-top: 12px; line-height: 1.5; }
+  .missing { color: var(--ink-faint); font-size: 12px; margin-top: 8px; }
+  a { color: var(--sea); }
+  .back { font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">← back to the map</a>
+  <h1>Regional data — Tasmania's 29 councils</h1>
+  <p class="sub">Council-level public statistics, each figure from its original publisher with its period and source.
+     Missing values are shown as such, never as zero.</p>
+
+  <div class="bar">
+    <div><label>Council</label><br><select id="lga"></select></div>
+    <div><label>Rank councils by</label><br><select id="metric"></select></div>
+  </div>
+
+  <div class="grid">
+    <div class="card" id="profileCard"><h2>Council profile</h2><div id="profile">Loading…</div></div>
+    <div class="card" id="rankCard"><h2>Council ranking</h2><div id="rank">Loading…</div></div>
+  </div>
+</div>
+
+<script>
+const E = (id) => document.getElementById(id);
+async function api(path) {
+  const r = await fetch(path);
+  const j = await r.json();
+  if (!j.success) throw new Error(j.error || "request failed");
+  return j.data;
+}
+const fmt = (v, unit) => {
+  if (v === null || v === undefined) return '<span class="mna">not available</span>';
+  const n = (unit === '%') ? v.toFixed(1) : (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : v);
+  return `<span class="mval">${n}${unit && unit !== 'persons' ? ' ' + unit : ''}</span>`;
+};
+
+async function loadProfile(lga) {
+  E('profile').innerHTML = 'Loading…';
+  const d = await api('/api/region/profile?lga=' + encodeURIComponent(lga));
+  const topics = d.topics || {};
+  if (!Object.keys(topics).length) { E('profile').innerHTML = '<p class="mna">No metrics yet for this council.</p>'; return; }
+  let html = '';
+  for (const [topic, ms] of Object.entries(topics)) {
+    html += `<div class="topic">${topic}</div>`;
+    for (const m of ms) {
+      html += `<div class="metric"><div><div class="mlabel">${m.label}</div>`
+            + `<div class="cite">${m.period || ''} · ${m.source_url ? `<a href="${m.source_url}" target="_blank" rel="noopener">${m.source}</a>` : m.source}</div></div>`
+            + `<div>${fmt(m.value, m.unit)}</div></div>`;
+    }
+  }
+  E('profile').innerHTML = html;
+}
+
+async function loadRank(metric, me) {
+  E('rank').innerHTML = 'Loading…';
+  const d = await api('/api/region/rank?metric=' + encodeURIComponent(metric));
+  let rows = (d.ranked || []).map(x =>
+    `<tr class="${x.lga === me ? 'me' : ''}"><td>#${x.rank}</td><td>${x.lga}</td>`
+    + `<td class="num">${(Math.abs(x.value) >= 100 ? Math.round(x.value).toLocaleString() : x.value)}</td></tr>`).join('');
+  let html = `<table><thead><tr><th>Rank</th><th>Council</th><th class="num">${d.label || metric} ${d.unit && d.unit!=='persons' ? '('+d.unit+')' : ''}</th></tr></thead><tbody>${rows}</tbody></table>`;
+  html += `<div class="note">${d.note || ''}<br>Period ${d.period} · ${d.with_data} of ${d.of_councils} councils have data · direction: ${d.direction}.</div>`;
+  if (d.missing && d.missing.length) html += `<div class="missing">No data this period: ${d.missing.join(', ')}.</div>`;
+  E('rank').innerHTML = html;
+}
+
+async function init() {
+  const roster = await api('/api/region');
+  const sel = E('lga');
+  roster.lgas.forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; sel.appendChild(o); });
+  // metric options: pull distinct metrics from one council's profile
+  const sample = await api('/api/region/profile?lga=Hobart');
+  const metrics = [];
+  for (const ms of Object.values(sample.topics || {})) for (const m of ms)
+    if (!metrics.find(x => x.metric === m.metric)) metrics.push({metric: m.metric, label: m.label});
+  const msel = E('metric');
+  metrics.forEach(m => { const o = document.createElement('option'); o.value = m.metric; o.textContent = m.label; msel.appendChild(o); });
+
+  const refresh = () => { loadProfile(sel.value); loadRank(msel.value, sel.value); };
+  sel.addEventListener('change', refresh);
+  msel.addEventListener('change', () => loadRank(msel.value, sel.value));
+  sel.value = 'Hobart';
+  refresh();
+}
+init().catch(e => { E('profile').textContent = 'Error: ' + e.message; });
+</script>
+</body>
+</html>
