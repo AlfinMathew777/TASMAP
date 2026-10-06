@@ -208,3 +208,43 @@ class TestPhiduMissing(unittest.TestCase):
         # all mapped to health domain via the ingester; labels say "Adults"
         for label, col in INDICATORS.values():
             self.assertTrue(label.startswith("Adults"))
+
+
+class TestEpaAir(unittest.TestCase):
+    """air quality is sparse and volatile: honesty about both is the point."""
+
+    def _feats(self):
+        # two stations in Launceston, one in Hobart, one invalid PM, one far
+        return [
+            {"attributes": {"STATION_NAME": "Ti Tree Bend", "LATITUDE": -41.42,
+                            "LONGITUDE": 147.13, "PARTICLE_MATTER_2_5_MICRONS": 4.0,
+                            "SOURCE_DATA_UPDATED": "06-10-2026 21:17:11"}},
+            {"attributes": {"STATION_NAME": "South Launceston", "LATITUDE": -41.46,
+                            "LONGITUDE": 147.14, "PARTICLE_MATTER_2_5_MICRONS": 6.0}},
+            {"attributes": {"STATION_NAME": "Hobart", "LATITUDE": -42.88,
+                            "LONGITUDE": 147.33, "PARTICLE_MATTER_2_5_MICRONS": 2.0}},
+            {"attributes": {"STATION_NAME": "Broken", "LATITUDE": -41.0,
+                            "LONGITUDE": 146.0, "PARTICLE_MATTER_2_5_MICRONS": -999}},
+        ]
+
+    def test_multiple_stations_average_per_lga(self):
+        import ingest_epa_air as ea
+        con = _db()
+        ea.ingest(con, features=self._feats())
+        from regions_lga import metrics_for
+        m = [x for x in metrics_for(con, "Launceston") if x["metric"] == "pm25_indicative"]
+        self.assertEqual(m[0]["value"], 5.0)        # (4+6)/2
+        self.assertIn("avg of 2 stations", m[0]["label"])
+
+    def test_invalid_reading_excluded(self):
+        import ingest_epa_air as ea
+        con = _db()
+        res = ea.ingest(con, features=self._feats())
+        # the -999 station is in no valid LGA reading
+        self.assertLessEqual(res["lgas_with_station"], 2)
+
+    def test_period_is_a_dated_snapshot(self):
+        import ingest_epa_air as ea
+        con = _db()
+        res = ea.ingest(con, features=self._feats())
+        self.assertIn("reading", res["period"])     # labelled a snapshot, not an annual stat

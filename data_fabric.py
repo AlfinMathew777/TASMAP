@@ -45,6 +45,8 @@ SOURCE_CATALOG = (
      "Smoothed quarterly unemployment rate for the 29 Tasmanian LGAs."),
     ("phidu", "PHIDU Social Health Atlas", "health", 24 * 365,
      "Modelled adult health risk factors (smoking, obesity, distress) by LGA."),
+    ("epa_air", "EPA Tasmania air quality", "environment", 3,
+     "Indicative PM2.5 from the BLANkET network, mapped to councils with a station."),
     ("field", "Field verification", "field", 24 * 183,
      "Human-verified canonical facts."),
     ("backup", "Database backup", "operations", 24,
