@@ -177,3 +177,34 @@ class TestDewrSalm(unittest.TestCase):
         con.commit()
         m = [x for x in metrics_for(con, "Flinders") if x["metric"] == "unemployment_rate"]
         self.assertIsNone(m[0]["value"])
+
+
+class TestXlsxSparseAlignment(unittest.TestCase):
+    """sparse rows (gaps) must align by column ref, not collapse.
+
+    PHIDU puts indicator names in scattered columns; a dense reader misaligned
+    every column after the first gap.
+    """
+    def test_col_index(self):
+        import xlsx
+        self.assertEqual(xlsx._col_index("A1"), 0)
+        self.assertEqual(xlsx._col_index("V1"), 21)
+        self.assertEqual(xlsx._col_index("AE1"), 30)
+        self.assertEqual(xlsx._col_index("HC1"), 210)
+        self.assertIsNone(xlsx._col_index(""))
+
+
+class TestPhiduMissing(unittest.TestCase):
+    def test_phidu_missing_codes_are_unknown(self):
+        from ingest_phidu import _value
+        for code in ("^", "..", "n.p.", "#", "-", ""):
+            self.assertIsNone(_value(code))
+        self.assertEqual(_value("14.2"), 14.2)
+
+    def test_indicators_are_persons_level(self):
+        from ingest_phidu import INDICATORS
+        self.assertIn("obese", INDICATORS)
+        self.assertIn("current_smoker", INDICATORS)
+        # all mapped to health domain via the ingester; labels say "Adults"
+        for label, col in INDICATORS.values():
+            self.assertTrue(label.startswith("Adults"))
