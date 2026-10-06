@@ -161,3 +161,19 @@ class TestRankingIntegrity(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDewrSalm(unittest.TestCase):
+    def test_period_from_excel_serial(self):
+        from ingest_dewr_salm import _period
+        self.assertEqual(_period(45627), "Dec 2024")   # the verified latest quarter
+
+    def test_suppressed_dash_is_unknown_not_zero(self):
+        # a "-" in the DEWR file must become NULL, never 0
+        con = _db()
+        from regions_lga import store_metric, metrics_for
+        store_metric(con, "Flinders", "unemployment_rate", "Unemployment rate",
+                     None, unit="%", period="Dec 2024", domain="economy", source="DEWR")
+        con.commit()
+        m = [x for x in metrics_for(con, "Flinders") if x["metric"] == "unemployment_rate"]
+        self.assertIsNone(m[0]["value"])

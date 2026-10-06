@@ -41,6 +41,8 @@ SOURCE_CATALOG = (
      "Monthly before/after snapshots for Tasmanian intervention corridors."),
     ("abs_region", "ABS Regional Population", "people", 24 * 365,
      "Council-level population, growth and density for the 29 Tasmanian LGAs."),
+    ("dewr_salm", "DEWR Small Area Labour Markets", "economy", 24 * 90,
+     "Smoothed quarterly unemployment rate for the 29 Tasmanian LGAs."),
     ("field", "Field verification", "field", 24 * 183,
      "Human-verified canonical facts."),
     ("backup", "Database backup", "operations", 24,
