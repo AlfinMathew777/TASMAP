@@ -17,18 +17,68 @@
     <span class="tagline">the brain for Tasmania's economy</span>
   </div>
   <nav id="viewswitch">
-    <button id="btn-map" class="active" onclick="showMap()">MAP</button>
-    <button id="btn-oracle" onclick="showOracle()">ORACLE</button>
-    <button id="btn-council" onclick="showCouncil()">COUNCIL</button>
-    <button id="btn-startups" onclick="showStartups()">STARTUPS</button>
-    <button id="btn-sectors" onclick="showSectors()">SECTORS</button>
-    <button id="btn-pipeline" onclick="showPipeline()">PIPELINE</button>
-    <button id="btn-ecosystem" onclick="showEcosystem()">ECOSYSTEM</button>
-    <button id="btn-sources" onclick="showSources()">SOURCES</button>
-    <button id="btn-accuracy" onclick="showAccuracy()">ACCURACY</button>
-    <button id="btn-market" onclick="showMarket()">MARKET</button>
-    <button id="btn-hospitality" onclick="location.href='hospitality.html'">HOSPITALITY</button>
-    <button id="btn-regions" onclick="location.href='regions.html'">REGIONS</button>
+    <button id="btn-map" class="active" onclick="showMap()">Map</button>
+
+    <div class="navgroup">
+      <button type="button" class="navtrigger">Business<span class="chev">▾</span></button>
+      <div class="navmenu">
+        <div class="navcol">
+          <span class="navhead">On the map</span>
+          <button id="btn-sectors" onclick="showSectors()">Sectors</button>
+          <button id="btn-startups" onclick="showStartups()">Startups</button>
+          <button id="btn-market" onclick="showMarket()">Market</button>
+          <button id="btn-pipeline" onclick="showPipeline()">Supply pipeline</button>
+        </div>
+        <div class="navcol">
+          <span class="navhead">Industry views</span>
+          <a href="hospitality.html">Hospitality</a>
+          <a href="federal.html">Federal Group</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="navgroup">
+      <button type="button" class="navtrigger">Regions<span class="chev">▾</span></button>
+      <div class="navmenu">
+        <div class="navcol">
+          <span class="navhead">29 councils</span>
+          <a href="regions.html">Council data — 5 topics</a>
+          <button id="btn-council" onclick="showCouncil()">Council dashboard</button>
+        </div>
+        <div class="navcol">
+          <span class="navhead">Context</span>
+          <button id="btn-ecosystem" onclick="showEcosystem()">Ecosystem</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="navgroup">
+      <button type="button" class="navtrigger">Intelligence<span class="chev">▾</span></button>
+      <div class="navmenu">
+        <div class="navcol">
+          <span class="navhead">Predictions</span>
+          <button id="btn-oracle" onclick="showOracle()">Oracle</button>
+          <a href="digest.html">Weekly digest</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="navgroup">
+      <button type="button" class="navtrigger">Trust<span class="chev">▾</span></button>
+      <div class="navmenu">
+        <div class="navcol">
+          <span class="navhead">Where numbers come from</span>
+          <button id="btn-sources" onclick="showSources()">Sources</button>
+          <button id="btn-accuracy" onclick="showAccuracy()">Accuracy checks</button>
+          <a href="methodology.html">Methodology</a>
+        </div>
+        <div class="navcol">
+          <span class="navhead">Verify in the field</span>
+          <a href="field.html">Field app</a>
+          <a href="field-prospects.html">Prospect list</a>
+        </div>
+      </div>
+    </div>
   </nav>
   <div id="statstrip">
     <div class="stat"><b id="stat-total">–</b><span>businesses mapped</span></div>
@@ -68,5 +118,28 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js"></script>
+
+<script>
+/* grouped-nav open/close: click to toggle (works on touch), close on outside
+   click or Escape, and close after choosing an item. */
+(function () {
+  const groups = () => Array.from(document.querySelectorAll('.navgroup'));
+  const closeAll = (except) => groups().forEach(g => { if (g !== except) g.classList.remove('open'); });
+  document.addEventListener('click', (e) => {
+    const trigger = e.target.closest('.navtrigger');
+    if (trigger) {
+      const g = trigger.closest('.navgroup');
+      const wasOpen = g.classList.contains('open');
+      closeAll(g);
+      g.classList.toggle('open', !wasOpen);
+      e.stopPropagation();
+      return;
+    }
+    if (e.target.closest('.navmenu')) { closeAll(); return; }  // chose an item
+    closeAll();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
+})();
+</script>
 </body>
 </html>

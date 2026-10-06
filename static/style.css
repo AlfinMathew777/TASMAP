@@ -345,3 +345,51 @@ table.tax td.num { text-align: right; font-family: var(--mono); color: var(--ink
 .chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono);
   font-size: 11px; padding: 3px 9px; border-radius: var(--r-pill);
   background: var(--bg-inset); border: 1px solid var(--line); color: var(--ink-dim); }
+
+/* ── grouped navigation ─────────────────────────────────────────────────
+   Twelve flat buttons mixed business tools, council data and provenance
+   pages with no hierarchy. They are now five groups; every original button
+   id and handler is unchanged, just nested. */
+.navgroup { position: relative; }
+#viewswitch .navtrigger { display: inline-flex; align-items: center; gap: 6px; }
+.navtrigger .chev { font-size: 9px; opacity: .55; transition: transform .16s ease; }
+.navgroup.open .navtrigger .chev { transform: rotate(180deg); opacity: 1; }
+.navgroup.open > .navtrigger { color: var(--ink); background: rgba(255,255,255,0.06); }
+
+/* a group whose child view is active reads as active itself */
+.navgroup:has(button.active) > .navtrigger {
+  color: var(--moss); background: rgba(95,230,164,0.10);
+}
+
+.navmenu {
+  display: none; position: absolute; top: calc(100% + 10px); left: 0;
+  background: var(--bg-card); border: 1px solid var(--line);
+  border-radius: 14px; padding: 16px 18px; gap: 26px;
+  box-shadow: 0 18px 50px rgba(0,0,0,0.55), 0 0 0 1px rgba(95,230,164,0.07);
+  z-index: 60; white-space: nowrap;
+}
+.navgroup.open .navmenu { display: flex; }
+.navcol { display: flex; flex-direction: column; min-width: 150px; }
+.navhead {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: 1.3px;
+  color: var(--ink-faint); font-weight: 700; margin: 0 0 8px 8px;
+}
+/* menu rows: left-aligned, roomy — not pills */
+#viewswitch .navmenu button,
+#viewswitch .navmenu a {
+  display: block; text-align: left; background: none; border: none;
+  color: var(--ink-dim); font-family: var(--sans); font-size: 13px;
+  font-weight: 500; letter-spacing: 0; text-transform: none;
+  padding: 7px 10px; border-radius: 8px; cursor: pointer; text-decoration: none;
+  transition: color .14s ease, background .14s ease;
+}
+#viewswitch .navmenu button:hover,
+#viewswitch .navmenu a:hover { color: var(--ink); background: rgba(255,255,255,0.05); }
+#viewswitch .navmenu button.active {
+  background: rgba(95,230,164,0.12); color: var(--moss); font-weight: 600;
+  box-shadow: none;
+}
+@media (max-width: 900px) {
+  .navmenu { left: auto; right: 0; }
+  #viewswitch { flex-wrap: wrap; }
+}
