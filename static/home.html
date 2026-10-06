@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TasMap — the brain for Tasmania's economy</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif;
+         margin: 0; }
+  a { text-decoration: none; }
+
+  /* ── header ─────────────────────────────────────────────── */
+  .nav { display: flex; align-items: center; gap: 28px; padding: 16px 32px;
+         border-bottom: 1px solid var(--line);
+         background: linear-gradient(180deg, rgba(14,21,28,.92), rgba(9,13,18,.72));
+         backdrop-filter: blur(14px); position: sticky; top: 0; z-index: 50; }
+  .logo { font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 19px;
+          letter-spacing: -0.4px; color: var(--ink); }
+  .logo span { background: var(--grad-primary); -webkit-background-clip: text;
+               background-clip: text; -webkit-text-fill-color: transparent; }
+  .navlinks { display: flex; gap: 22px; margin-left: 12px; }
+  .navlinks a { color: var(--ink-dim); font-size: 14px; font-weight: 500; }
+  .navlinks a:hover { color: var(--ink); }
+  .navright { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+
+  /* ── hero ───────────────────────────────────────────────── */
+  .hero { max-width: 1180px; margin: 0 auto; padding: 72px 32px 56px;
+          display: grid; grid-template-columns: 1.15fr .85fr; gap: 56px; align-items: center; }
+  @media (max-width: 920px) { .hero { grid-template-columns: 1fr; padding-top: 48px; gap: 36px; } }
+  .eyebrow { font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+             color: var(--moss); font-weight: 700; margin-bottom: 18px; }
+  h1 { font-family: "Space Grotesk", sans-serif; font-size: clamp(38px, 5.4vw, 62px);
+       line-height: 1.04; letter-spacing: -1.8px; margin: 0 0 22px; font-weight: 700; }
+  h1 em { font-style: normal; background: var(--grad-primary); -webkit-background-clip: text;
+          background-clip: text; -webkit-text-fill-color: transparent; }
+  .lede { font-size: 17px; line-height: 1.62; color: var(--ink-dim); max-width: 560px;
+          margin: 0 0 18px; }
+  .factline { font-size: 14px; color: var(--ink-faint); line-height: 1.6; max-width: 560px;
+              margin: 0 0 30px; }
+  .ctas { display: flex; gap: 12px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 9px; padding: 13px 22px;
+         border-radius: var(--r-pill); font-size: 14.5px; font-weight: 600;
+         border: 1px solid transparent; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+  .btn-primary { background: var(--grad-primary); color: var(--moss-ink);
+                 box-shadow: 0 6px 26px rgba(95,230,164,0.32); }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 10px 32px rgba(95,230,164,0.42); }
+  .btn-ghost { background: transparent; border-color: var(--line-strong); color: var(--ink); }
+  .btn-ghost:hover { background: rgba(255,255,255,0.05); }
+
+  /* live panel */
+  .livecard { background: var(--bg-card); border: 1px solid var(--line-strong);
+              border-radius: 18px; padding: 24px 26px; box-shadow: var(--sh-2); }
+  .livehead { display: flex; align-items: center; gap: 8px; font-size: 10.5px;
+              text-transform: uppercase; letter-spacing: 1.6px; color: var(--ink-faint);
+              font-weight: 700; margin-bottom: 20px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--moss);
+         box-shadow: 0 0 10px var(--moss); animation: pulse 2.4s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 18px; }
+  .metric b { display: block; font-family: "IBM Plex Mono", monospace; font-size: 27px;
+              font-weight: 600; letter-spacing: -1px; line-height: 1.1;
+              background: linear-gradient(180deg,#fff,#b9ccc9); -webkit-background-clip: text;
+              background-clip: text; -webkit-text-fill-color: transparent; }
+  .metric span { display: block; font-size: 11px; color: var(--ink-faint); margin-top: 5px;
+                 letter-spacing: .3px; }
+
+  /* ── sections ───────────────────────────────────────────── */
+  .band { max-width: 1180px; margin: 0 auto; padding: 18px 32px 70px; }
+  .bandhead { font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+              color: var(--ink-faint); font-weight: 700; margin: 0 0 20px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); gap: 16px; }
+  .card { background: var(--bg-card); border: 1px solid var(--line);
+          border-radius: 16px; padding: 22px 22px 20px; display: block;
+          transition: border-color .18s ease, transform .18s ease, background .18s ease; }
+  .card:hover { border-color: rgba(95,230,164,0.34); transform: translateY(-3px);
+                background: var(--bg-hover); }
+  .card h3 { font-family: "Space Grotesk", sans-serif; font-size: 17px; margin: 0 0 8px;
+             color: var(--ink); font-weight: 600; }
+  .card p { font-size: 13.5px; line-height: 1.6; color: var(--ink-dim); margin: 0 0 14px; }
+  .card .go { font-size: 12.5px; color: var(--moss); font-weight: 600; }
+  .tag { display: inline-block; font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase;
+         color: var(--sea); font-weight: 700; margin-bottom: 10px; }
+
+  footer { border-top: 1px solid var(--line); padding: 26px 32px 46px; }
+  .foot { max-width: 1180px; margin: 0 auto; font-size: 12.5px; color: var(--ink-faint);
+          line-height: 1.7; }
+  .foot b { color: var(--ink-dim); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <a class="logo" href="/home.html">TAS<span>MAP</span></a>
+  <div class="navlinks">
+    <a href="/">Map</a>
+    <a href="/regions.html">Councils</a>
+    <a href="/compare.html">Compare</a>
+    <a href="/methodology.html">Methodology</a>
+  </div>
+  <div class="navright">
+    <a class="btn btn-ghost" href="/regions.html">Explore the data</a>
+    <a class="btn btn-primary" href="/">Open the map</a>
+  </div>
+</nav>
+
+<section class="hero">
+  <div>
+    <div class="eyebrow">Tasmania · measured, not guessed</div>
+    <h1>The economy of an island, <em>mapped and verified.</em></h1>
+    <p class="lede">
+      Every business on Tasmania, placed on one map and scored on how findable it is —
+      joined to council-level public data on people, work, health, environment and sport.
+    </p>
+    <p class="factline" id="factline">
+      Loading the live figures…
+    </p>
+    <div class="ctas">
+      <a class="btn btn-primary" href="/">Open the map →</a>
+      <a class="btn btn-ghost" href="/compare.html">Compare councils</a>
+    </div>
+  </div>
+
+  <div class="livecard">
+    <div class="livehead"><span class="dot"></span> live from the running system</div>
+    <div class="metrics">
+      <div class="metric"><b id="m-biz">–</b><span>businesses mapped</span></div>
+      <div class="metric"><b id="m-invis">–</b><span>invisible online</span></div>
+      <div class="metric"><b id="m-councils">–</b><span>councils with data</span></div>
+      <div class="metric"><b id="m-metrics">–</b><span>public metrics tracked</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <p class="bandhead">Where to go</p>
+  <div class="cards">
+    <a class="card" href="/">
+      <span class="tag">Explore</span>
+      <h3>The map</h3>
+      <p>Drill from the whole island down to a single shopfront — region, town, street, business — with a digital-presence score on every one.</p>
+      <span class="go">Open the map →</span>
+    </a>
+    <a class="card" href="/regions.html">
+      <span class="tag">Public data</span>
+      <h3>Council profiles</h3>
+      <p>All 29 councils across five topics — people, economy, health, environment, sport — each figure carrying its period and a link to the publisher.</p>
+      <span class="go">Browse councils →</span>
+    </a>
+    <a class="card" href="/compare.html">
+      <span class="tag">Analyse</span>
+      <h3>Compare councils</h3>
+      <p>Put councils side by side on any metric. Mismatched periods are flagged, and councils with no data are shown as unavailable — never as zero.</p>
+      <span class="go">Compare →</span>
+    </a>
+    <a class="card" href="/methodology.html">
+      <span class="tag">Trust</span>
+      <h3>How we know</h3>
+      <p>Every number is graded by how it was obtained — observed, sourced, third-party or modelled — and anything unknown stays unknown.</p>
+      <span class="go">Read the methodology →</span>
+    </a>
+  </div>
+</section>
+
+<footer>
+  <div class="foot">
+    <b>Sources.</b> OpenStreetMap · Australian Business Register · ABS Regional Population ·
+    DEWR Small Area Labour Markets · PHIDU Social Health Atlas (Torrens University) ·
+    EPA Tasmania (BLANkET) · BITRE · ATO.<br>
+    Every figure is taken from the publisher directly and stored with its period, its source
+    and how it was obtained. Missing data is shown as missing.
+  </div>
+</footer>
+
+<script>
+async function api(p) {
+  const r = await fetch(p); const j = await r.json();
+  if (!j.success) throw new Error(j.error || 'failed');
+  return j.data;
+}
+(async () => {
+  try {
+    const [island, lga] = await Promise.all([api('/api/island'), api('/api/lga')]);
+    const biz = island.lenses.geography.businesses_mapped;
+    const invis = island.lenses.challenges?.invisible_no_website?.pct;
+    const cov = lga.coverage;
+    const n = v => (v ?? 0).toLocaleString();
+    document.getElementById('m-biz').textContent = n(biz);
+    document.getElementById('m-invis').textContent = invis != null ? invis + '%' : '–';
+    document.getElementById('m-councils').textContent = cov.lgas_with_data + '/' + cov.of_total_lgas;
+    document.getElementById('m-metrics').textContent = n(cov.distinct_metrics);
+    document.getElementById('factline').innerHTML =
+      `<b>${n(biz)}</b> businesses mapped across Tasmania, and <b>${n(cov.total_values)}</b> published figures `
+      + `for its <b>${cov.of_total_lgas}</b> councils — drawn from official publishers, each with its own period and source.`;
+  } catch (e) {
+    document.getElementById('factline').textContent =
+      'Live figures unavailable right now — the map and council pages still work.';
+  }
+})();
+</script>
+</body>
+</html>

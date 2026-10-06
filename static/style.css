@@ -393,3 +393,7 @@ table.tax td.num { text-align: right; font-family: var(--mono); color: var(--ink
   .navmenu { left: auto; right: 0; }
   #viewswitch { flex-wrap: wrap; }
 }
+
+/* the brand mark doubles as the link home */
+a.brand-mark { text-decoration: none; cursor: pointer; }
+a.brand-mark:hover { opacity: .85; }
