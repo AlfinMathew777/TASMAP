@@ -43,6 +43,7 @@
 <body>
 <div class="wrap">
   <a class="back" href="/">← back to the map</a>
+  &nbsp;·&nbsp; <a class="back" href="compare.html">compare councils →</a>
   <h1>Regional data — Tasmania's 29 councils</h1>
   <p class="sub">Council-level public statistics, each figure from its original publisher with its period and source.
      Missing values are shown as such, never as zero.</p>
@@ -74,7 +75,7 @@ const fmt = (v, unit) => {
 
 async function loadProfile(lga) {
   E('profile').innerHTML = 'Loading…';
-  const d = await api('/api/region/profile?lga=' + encodeURIComponent(lga));
+  const d = await api('/api/lga/profile?lga=' + encodeURIComponent(lga));
   const topics = d.topics || {};
   if (!Object.keys(topics).length) { E('profile').innerHTML = '<p class="mna">No metrics yet for this council.</p>'; return; }
   let html = '';
@@ -91,7 +92,7 @@ async function loadProfile(lga) {
 
 async function loadRank(metric, me) {
   E('rank').innerHTML = 'Loading…';
-  const d = await api('/api/region/rank?metric=' + encodeURIComponent(metric));
+  const d = await api('/api/lga/rank?metric=' + encodeURIComponent(metric));
   let rows = (d.ranked || []).map(x =>
     `<tr class="${x.lga === me ? 'me' : ''}"><td>#${x.rank}</td><td>${x.lga}</td>`
     + `<td class="num">${(Math.abs(x.value) >= 100 ? Math.round(x.value).toLocaleString() : x.value)}</td></tr>`).join('');
@@ -102,11 +103,11 @@ async function loadRank(metric, me) {
 }
 
 async function init() {
-  const roster = await api('/api/region');
+  const roster = await api('/api/lga');
   const sel = E('lga');
   roster.lgas.forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; sel.appendChild(o); });
   // metric options: pull distinct metrics from one council's profile
-  const sample = await api('/api/region/profile?lga=Hobart');
+  const sample = await api('/api/lga/profile?lga=Hobart');
   const metrics = [];
   for (const ms of Object.values(sample.topics || {})) for (const m of ms)
     if (!metrics.find(x => x.metric === m.metric)) metrics.push({metric: m.metric, label: m.label});

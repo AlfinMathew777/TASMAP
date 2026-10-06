@@ -736,6 +736,34 @@ def post_field_update(con, body):
     return {"verified": biz_id, "outcome": outcome}
 
 
+def api_region_compare(con, params):
+    """Compare councils on one metric. ?lgas=Hobart,Burnie&metric=obese&period=2022"""
+    import regional_report
+    raw = (params.get("lgas") or [""])[0]
+    lgas = [x.strip() for x in raw.split(",") if x.strip()]
+    metric = (params.get("metric") or [None])[0]
+    period = (params.get("period") or [None])[0]
+    if not lgas or not metric:
+        return {"error": "lgas and metric are required"}
+    try:
+        return regional_report.compare(con, lgas, metric, period)
+    except ValueError as e:
+        return {"error": str(e)}
+
+
+def api_region_metric_list(con, params):
+    """Every metric available in the regional layer, grouped by topic."""
+    rows = con.execute(
+        """SELECT DISTINCT metric, label, unit, domain, period
+           FROM regional_metrics ORDER BY domain, label""").fetchall()
+    out = {}
+    for r in rows:
+        out.setdefault(r["domain"] or "other", []).append(
+            {"metric": r["metric"], "label": r["label"],
+             "unit": r["unit"], "period": r["period"]})
+    return {"topics": out}
+
+
 def api_region_rank(con, params):
     """Rank councils on one metric. ?metric=erp_population&period=2024"""
     import regional_report
@@ -888,9 +916,13 @@ ROUTES = {
     "/api/oracle": api_oracle,
     "/api/web_decay": lambda con, params: oracle_observed.web_decay(con),
     "/api/council": api_council,
-    "/api/region": api_region_metrics,
-    "/api/region/rank": api_region_rank,
-    "/api/region/profile": api_region_profile,
+    # LGA (council) layer -- deliberately under /api/lga so it cannot collide
+    # with /api/region, which the map uses to drill into its nine regions.
+    "/api/lga": api_region_metrics,
+    "/api/lga/rank": api_region_rank,
+    "/api/lga/compare": api_region_compare,
+    "/api/lga/metrics": api_region_metric_list,
+    "/api/lga/profile": api_region_profile,
     "/api/data_health": api_data_health,
     "/api/abr_layer": api_abr_layer,
     "/api/abr_postcode": api_abr_postcode,

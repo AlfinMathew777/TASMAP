@@ -274,3 +274,38 @@ class TestSportFacilities(unittest.TestCase):
         self.assertEqual(m[0]["domain"], "sport")
         self.assertEqual(m[0]["grade"], "observed")
         self.assertIn("mapped", m[0]["label"].lower())
+
+
+class TestRouteNamespacing(unittest.TestCase):
+    """The LGA layer must not squat on the map's own endpoints.
+
+    /api/region?name=... is how the map drills into its nine regions. The LGA
+    endpoints were briefly registered at the same path, which silently
+    overrode it (a dict literal keeps the last key), breaking region
+    drill-down without any error.
+    """
+
+    def test_api_region_belongs_to_the_map(self):
+        import server
+        self.assertIs(server.ROUTES["/api/region"], server.api_region)
+
+    def test_lga_endpoints_live_under_their_own_prefix(self):
+        import server
+        for path, fn in (("/api/lga", server.api_region_metrics),
+                         ("/api/lga/rank", server.api_region_rank),
+                         ("/api/lga/compare", server.api_region_compare),
+                         ("/api/lga/metrics", server.api_region_metric_list),
+                         ("/api/lga/profile", server.api_region_profile)):
+            self.assertIs(server.ROUTES[path], fn, path)
+
+    def test_no_duplicate_route_keys_in_source(self):
+        """a duplicate key is invisible at runtime -- catch it in the source."""
+        import re
+        from pathlib import Path
+        src = Path(__file__).resolve().parent.parent / "server.py"
+        text = src.read_text(encoding="utf-8", errors="ignore")
+        block = text[text.index("ROUTES = {"):]
+        block = block[:block.index("\n}")]
+        keys = re.findall(r'^\s*"([^"]+)":', block, re.M)
+        dupes = {k for k in keys if keys.count(k) > 1}
+        self.assertEqual(dupes, set(), f"duplicate route keys: {dupes}")

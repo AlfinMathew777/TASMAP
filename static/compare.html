@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TasMap — Compare councils</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif;
+         margin: 0; padding: 0; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 18px 90px; }
+  .back { font-size: 13px; color: var(--sea); text-decoration: none; }
+  h1 { font-family: "Space Grotesk", Inter, sans-serif; font-size: 26px; margin: 10px 0 4px; }
+  .sub { color: var(--ink-dim); margin: 0 0 22px; font-size: 14px; max-width: 760px; line-height: 1.55; }
+  .layout { display: grid; grid-template-columns: 260px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+  .card { background: var(--bg-card); border: 1px solid #1d2a32; border-radius: 12px; padding: 16px 18px; }
+  .card h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px;
+             color: var(--moss); margin: 0 0 12px; }
+  label.pick { display: flex; align-items: center; gap: 8px; padding: 5px 4px;
+               font-size: 13.5px; color: var(--ink-dim); cursor: pointer; border-radius: 6px; }
+  label.pick:hover { background: rgba(255,255,255,0.04); color: var(--ink); }
+  label.pick input { accent-color: var(--moss); }
+  .scroll { max-height: 420px; overflow-y: auto; }
+  select { background: var(--bg-inset); color: var(--ink); border: 1px solid #24363f;
+           border-radius: 8px; padding: 9px 12px; font-size: 14px; width: 100%; }
+  optgroup { color: var(--ink-faint); }
+  .bars { margin-top: 6px; }
+  .barrow { display: grid; grid-template-columns: 150px 1fr 92px; gap: 12px;
+            align-items: center; padding: 9px 0; border-bottom: 1px solid #16222a; }
+  .barrow:last-child { border-bottom: none; }
+  .bname { font-size: 13.5px; color: var(--ink); }
+  .btrack { background: var(--bg-inset); border-radius: 6px; height: 16px; overflow: hidden; }
+  .bfill { height: 100%; background: linear-gradient(90deg, var(--sea), var(--moss));
+           border-radius: 6px; transition: width .35s ease; }
+  .bval { font-family: "IBM Plex Mono", monospace; font-size: 13px; color: var(--moss);
+          text-align: right; }
+  .bna { font-family: Inter, sans-serif; font-size: 12px; color: var(--ink-faint);
+         font-style: italic; text-align: right; }
+  .meta { margin-top: 16px; font-size: 12.5px; color: var(--ink-faint); line-height: 1.6; }
+  .warn { margin-top: 14px; padding: 11px 13px; border-radius: 9px; font-size: 13px;
+          background: rgba(248,181,98,0.10); border: 1px solid rgba(248,181,98,0.3);
+          color: #f8b562; }
+  .caveat { margin-top: 10px; padding: 11px 13px; border-radius: 9px; font-size: 12.5px;
+            background: rgba(79,214,236,0.07); border: 1px solid rgba(79,214,236,0.22);
+            color: var(--ink-dim); }
+  .empty { color: var(--ink-faint); font-size: 14px; padding: 20px 0; }
+  .srcline { margin-top: 10px; font-size: 12px; color: var(--ink-faint); }
+  .srcline a { color: var(--sea); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">← back to the map</a>
+  <h1>Compare councils</h1>
+  <p class="sub">Pick councils and a metric. Only councils that report the metric for the
+     same period are charted — the rest are listed as unavailable rather than drawn as zero,
+     and a gap in periods is flagged instead of being quietly averaged away.</p>
+
+  <div class="layout">
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h2>Metric</h2>
+        <select id="metric"></select>
+      </div>
+      <div class="card">
+        <h2>Councils <span id="count" style="color:var(--ink-faint)"></span></h2>
+        <div class="scroll" id="lgas"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 id="title">Comparison</h2>
+      <div id="out"><div class="empty">Choose a metric and at least two councils.</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const E = id => document.getElementById(id);
+async function api(path) {
+  const r = await fetch(path); const j = await r.json();
+  if (!j.success) throw new Error(j.error || 'request failed');
+  return j.data;
+}
+const selected = new Set(['Hobart', 'Launceston', 'Brighton']);
+let METRICS = {};
+
+function fmt(v, unit) {
+  if (v === null || v === undefined) return null;
+  const n = (unit === '%') ? v.toFixed(1) : (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : v);
+  return n + (unit && unit !== 'persons' ? ' ' + unit : '');
+}
+
+async function draw() {
+  const metric = E('metric').value;
+  const lgas = Array.from(selected);
+  E('count').textContent = `(${lgas.length})`;
+  if (!metric || lgas.length < 2) {
+    E('out').innerHTML = '<div class="empty">Choose a metric and at least two councils.</div>';
+    return;
+  }
+  E('out').innerHTML = '<div class="empty">Loading…</div>';
+  const d = await api(`/api/lga/compare?metric=${encodeURIComponent(metric)}&lgas=${encodeURIComponent(lgas.join(','))}`);
+  if (d.error) { E('out').innerHTML = `<div class="warn">${d.error}</div>`; return; }
+
+  const withVal = d.entities.filter(e => e.value !== null && e.value !== undefined);
+  const missing = d.entities.filter(e => e.value === null || e.value === undefined);
+  const max = withVal.length ? Math.max(...withVal.map(e => Math.abs(e.value))) : 0;
+
+  let html = '<div class="bars">';
+  for (const e of d.entities) {
+    const has = e.value !== null && e.value !== undefined;
+    const pct = (has && max) ? Math.max(2, Math.abs(e.value) / max * 100) : 0;
+    html += `<div class="barrow"><div class="bname">${e.lga}</div>`
+          + `<div class="btrack">${has ? `<div class="bfill" style="width:${pct}%"></div>` : ''}</div>`
+          + (has ? `<div class="bval">${fmt(e.value, d.unit)}</div>`
+                 : `<div class="bna">not available</div>`) + `</div>`;
+  }
+  html += '</div>';
+
+  const label = (METRICS[metric] || {}).label || metric;
+  E('title').textContent = label;
+  html += `<div class="meta">Measure: ${d.measure}. `
+        + `${withVal.length} of ${d.entities.length} councils report this metric`
+        + (withVal[0] && withVal[0].period ? ` for ${withVal[0].period}` : '') + `.`
+        + (missing.length ? ` No data: ${missing.map(m => m.lga).join(', ')}.` : '') + `</div>`;
+  if (d.warning) html += `<div class="warn">⚠ ${d.warning}</div>`;
+  if (d.caveat) html += `<div class="caveat">${d.caveat}</div>`;
+  E('out').innerHTML = html;
+}
+
+async function init() {
+  const roster = await api('/api/lga');
+  const box = E('lgas');
+  roster.lgas.forEach(n => {
+    const l = document.createElement('label'); l.className = 'pick';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.value = n;
+    c.checked = selected.has(n);
+    c.addEventListener('change', () => { c.checked ? selected.add(n) : selected.delete(n); draw(); });
+    l.appendChild(c); l.appendChild(document.createTextNode(n)); box.appendChild(l);
+  });
+  const m = await api('/api/lga/metrics');
+  const sel = E('metric');
+  for (const [topic, list] of Object.entries(m.topics)) {
+    const g = document.createElement('optgroup'); g.label = topic.toUpperCase();
+    list.forEach(x => {
+      METRICS[x.metric] = x;
+      const o = document.createElement('option'); o.value = x.metric; o.textContent = x.label;
+      g.appendChild(o);
+    });
+    sel.appendChild(g);
+  }
+  sel.addEventListener('change', draw);
+  draw();
+}
+init().catch(e => { E('out').innerHTML = `<div class="warn">Error: ${e.message}</div>`; });
+</script>
+</body>
+</html>
