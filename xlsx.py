@@ -1,0 +1,75 @@
+"""Read .xlsx worksheets with the standard library only.
+
+The ABS, PHIDU and most government publishers ship their data as Excel
+workbooks. TasMap's core carries no third-party dependencies, and an .xlsx is
+just a zip of XML, so this reads one without openpyxl or pandas: enough to pull
+tabular data out of a government datacube, not a full Excel implementation.
+"""
+from __future__ import annotations
+
+import zipfile
+import xml.etree.ElementTree as ET
+
+_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_M = "{" + _NS + "}"
+_NSMAP = {"m": _NS}
+
+
+def _shared_strings(z: zipfile.ZipFile) -> list[str]:
+    if "xl/sharedStrings.xml" not in z.namelist():
+        return []
+    root = ET.fromstring(z.read("xl/sharedStrings.xml"))
+    out = []
+    for si in root.findall("m:si", _NSMAP):
+        out.append("".join(t.text or "" for t in si.iter(_M + "t")))
+    return out
+
+
+def sheet_names(path: str) -> list[str]:
+    """Worksheet part names inside the workbook, in document order."""
+    with zipfile.ZipFile(path) as z:
+        return sorted(n for n in z.namelist()
+                      if n.startswith("xl/worksheets/") and n.endswith(".xml"))
+
+
+def rows(path: str, sheet: str) -> list[list]:
+    """Every row of one worksheet as a list of cell values.
+
+    Shared-string cells are resolved to text; numbers come back as the raw
+    string the file stored (caller converts). Blank cells are "".
+    """
+    with zipfile.ZipFile(path) as z:
+        ss = _shared_strings(z)
+        root = ET.fromstring(z.read(sheet))
+        out = []
+        for row in root.iter(_M + "row"):
+            cells = []
+            for c in row.findall("m:c", _NSMAP):
+                v = c.find("m:v", _NSMAP)
+                if v is None:
+                    cells.append("")
+                elif c.get("t") == "s":
+                    cells.append(ss[int(v.text)])
+                else:
+                    cells.append(v.text)
+            out.append(cells)
+        return out
+
+
+def find_sheet(path: str, *needles: str) -> str | None:
+    """The first worksheet whose cells contain all of `needles`."""
+    for sheet in sheet_names(path):
+        flat = {str(x) for r in rows(path, sheet) for x in r}
+        if all(any(n in cell for cell in flat) for n in needles):
+            return sheet
+    return None
+
+
+def num(value) -> float | None:
+    """Parse a cell as a number, or None when it is blank or not numeric."""
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None

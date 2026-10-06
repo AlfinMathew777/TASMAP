@@ -736,6 +736,16 @@ def post_field_update(con, body):
     return {"verified": biz_id, "outcome": outcome}
 
 
+def api_region_metrics(con, params):
+    """Regional (LGA) metrics. ?lga=<name> for one council, else the roster."""
+    import regions_lga
+    lga = (params.get("lga") or [None])[0]
+    if lga:
+        return {"lga": lga, "metrics": regions_lga.metrics_for(con, lga)}
+    return {"lgas": [n for n, _, _ in regions_lga.LGAS],
+            "coverage": regions_lga.coverage(con)}
+
+
 def api_council(con, params):
     metrics = domesday.quality_metrics(con)
     regions = rows_to_dicts(con.execute(
@@ -856,6 +866,7 @@ ROUTES = {
     "/api/oracle": api_oracle,
     "/api/web_decay": lambda con, params: oracle_observed.web_decay(con),
     "/api/council": api_council,
+    "/api/region": api_region_metrics,
     "/api/data_health": api_data_health,
     "/api/abr_layer": api_abr_layer,
     "/api/abr_postcode": api_abr_postcode,
