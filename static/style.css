@@ -45,9 +45,13 @@ body {
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  display: flex; flex-direction: column; overflow: hidden;
   position: relative;
 }
+/* The full-screen map shell locks scrolling and lays the page out as a column.
+   That belongs to the MAP only -- every other page links this same stylesheet,
+   and inheriting overflow:hidden left home, councils and compare unable to
+   scroll at all. Scoped to body.app, which index.html carries. */
+body.app { display: flex; flex-direction: column; overflow: hidden; height: 100vh; }
 /* living aurora ambience — slow drift, low opacity, never hurts legibility */
 body::before {
   content: ""; position: fixed; inset: -20%; z-index: 0; pointer-events: none;

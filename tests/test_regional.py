@@ -309,3 +309,32 @@ class TestRouteNamespacing(unittest.TestCase):
         keys = re.findall(r'^\s*"([^"]+)":', block, re.M)
         dupes = {k for k in keys if keys.count(k) > 1}
         self.assertEqual(dupes, set(), f"duplicate route keys: {dupes}")
+
+
+class TestPageScrolling(unittest.TestCase):
+    """Only the map may lock scrolling.
+
+    body { display:flex; overflow:hidden } is the full-screen map shell, but
+    every page links the same stylesheet -- so home, councils and compare
+    inherited it and could not be scrolled at all.
+    """
+
+    def _static(self, name):
+        from pathlib import Path
+        return (Path(__file__).resolve().parent.parent / "static" / name
+                ).read_text(encoding="utf-8", errors="ignore")
+
+    def test_scroll_lock_is_scoped_to_the_app_shell(self):
+        css = self._static("style.css")
+        self.assertIn("body.app {", css)
+        # the bare body rule must not lock scrolling for everyone
+        import re
+        bare = re.search(r"\nbody \{(.*?)\n\}", css, re.S)
+        self.assertIsNotNone(bare)
+        self.assertNotIn("overflow: hidden", bare.group(1))
+
+    def test_only_the_map_opts_into_the_app_shell(self):
+        self.assertIn('<body class="app">', self._static("index.html"))
+        for page in ("home.html", "regions.html", "compare.html"):
+            self.assertNotIn('class="app"', self._static(page),
+                             f"{page} must scroll, so it must not be an app shell")
