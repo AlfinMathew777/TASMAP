@@ -736,6 +736,12 @@ def post_field_update(con, body):
     return {"verified": biz_id, "outcome": outcome}
 
 
+def api_region_catalogue(con, params):
+    """Metrics with definitions and their real spread across councils."""
+    import regional_report
+    return regional_report.catalogue(con)
+
+
 def api_region_compare(con, params):
     """Compare councils on one metric. ?lgas=Hobart,Burnie&metric=obese&period=2022"""
     import regional_report
@@ -921,6 +927,7 @@ ROUTES = {
     "/api/lga": api_region_metrics,
     "/api/lga/rank": api_region_rank,
     "/api/lga/compare": api_region_compare,
+    "/api/lga/catalogue": api_region_catalogue,
     "/api/lga/metrics": api_region_metric_list,
     "/api/lga/profile": api_region_profile,
     "/api/data_health": api_data_health,

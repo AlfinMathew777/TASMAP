@@ -146,3 +146,78 @@ def compare(con, lgas: list[str], metric: str, period: str | None = None) -> dic
     out["caveat"] = ("Two values differing, or two trends moving together, does "
                      "not establish that one causes the other.")
     return out
+
+
+def catalogue(con) -> dict:
+    """Every metric with its definition and the real spread across councils.
+
+    Where a reference dashboard would show a sparkline and an "x below
+    national" chip, this shows the distribution we actually hold: the lowest
+    council, the median and the highest. There is one period per metric in
+    store, so a trend line would be drawn from a single point, and no national
+    benchmark is held -- inventing either would be the exact false precision
+    this system refuses.
+    """
+    import statistics
+    from metric_catalog import describe, TOPIC_ORDER, TOPIC_LABEL
+
+    # One card per metric, showing its LATEST period. Re-ingesting a volatile
+    # source (an EPA reading, a venue recount) adds periods; a card that listed
+    # each of them would read as several different metrics.
+    rows = con.execute(
+        """SELECT m.metric, m.label, m.unit, m.domain, m.period, m.source,
+                  m.source_url, COUNT(*) AS n
+           FROM regional_metrics m
+           JOIN (SELECT metric, MAX(captured_at) AS newest
+                   FROM regional_metrics GROUP BY metric) latest
+             ON latest.metric = m.metric
+           WHERE m.period = (
+                 SELECT period FROM regional_metrics
+                  WHERE metric = m.metric
+                  ORDER BY captured_at DESC LIMIT 1)
+           GROUP BY m.metric"""
+    ).fetchall()
+
+    out = {}
+    for r in rows:
+        vals = [v[0] for v in con.execute(
+            "SELECT value FROM regional_metrics WHERE metric=? AND period=? "
+            "AND value IS NOT NULL", (r["metric"], r["period"]))]
+        if not vals:
+            continue
+        lo = min(vals); hi = max(vals); mid = statistics.median(vals)
+        lo_lga = con.execute(
+            "SELECT lga FROM regional_metrics WHERE metric=? AND period=? AND value=?",
+            (r["metric"], r["period"], lo)).fetchone()
+        hi_lga = con.execute(
+            "SELECT lga FROM regional_metrics WHERE metric=? AND period=? AND value=?",
+            (r["metric"], r["period"], hi)).fetchone()
+        d = describe(r["metric"])
+        entry = {
+            "metric": r["metric"], "label": r["label"], "unit": r["unit"],
+            "domain": r["domain"], "period": r["period"],
+            "source": r["source"], "source_url": r["source_url"],
+            "subtopic": d["subtopic"],
+            "counts": d["counts"], "matters": d["matters"],
+            "measured": d["measured"], "caveat": d["caveat"],
+            "councils_with_data": len(vals), "councils_total": r["n"],
+            "median": round(mid, 2), "min": round(lo, 2), "max": round(hi, 2),
+            "min_lga": lo_lga["lga"] if lo_lga else None,
+            "max_lga": hi_lga["lga"] if hi_lga else None,
+        }
+        out.setdefault(r["domain"] or "other", []).append(entry)
+
+    ordered = {}
+    for topic in TOPIC_ORDER:
+        if topic in out:
+            ordered[topic] = {
+                "label": TOPIC_LABEL.get(topic, topic.title()),
+                "count": len(out[topic]),
+                "metrics": sorted(out[topic], key=lambda m: (m["subtopic"], m["label"])),
+            }
+    for topic, items in out.items():          # anything unexpected still shows
+        if topic not in ordered:
+            ordered[topic] = {"label": topic.title(), "count": len(items),
+                              "metrics": items}
+    return {"topics": ordered,
+            "total_metrics": sum(t["count"] for t in ordered.values())}

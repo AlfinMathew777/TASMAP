@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TasMap — Data by topic</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif; margin: 0; }
+  a { text-decoration: none; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 22px 26px 90px; }
+  .crumbs { font-size: 13px; color: var(--ink-faint); margin-bottom: 14px; }
+  .crumbs a { color: var(--sea); }
+  h1 { font-family: "Space Grotesk", sans-serif; font-size: 30px; letter-spacing: -0.8px; margin: 0 0 6px; }
+  .sub { color: var(--ink-dim); font-size: 14.5px; line-height: 1.6; max-width: 760px; margin: 0 0 26px; }
+
+  /* topic strip */
+  .topics { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 30px; }
+  .topic { display: flex; flex-direction: column; gap: 3px; padding: 12px 18px;
+           border: 1px solid var(--line); border-radius: 12px; background: var(--bg-card);
+           cursor: pointer; transition: border-color .16s ease, background .16s ease; }
+  .topic:hover { border-color: rgba(95,230,164,0.35); background: var(--bg-hover); }
+  .topic.on { border-color: var(--moss); background: rgba(95,230,164,0.08); }
+  .topic b { font-size: 14px; color: var(--ink); font-weight: 600; }
+  .topic span { font-size: 11.5px; color: var(--ink-faint); }
+
+  .sectionhead { font-size: 11px; letter-spacing: 1.8px; text-transform: uppercase;
+                 color: var(--ink-faint); font-weight: 700; margin: 26px 0 14px; }
+  .sectionhead i { font-style: normal; color: var(--moss); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  .card { background: var(--bg-card); border: 1px solid var(--line); border-radius: 15px;
+          padding: 18px 20px 16px; cursor: pointer; position: relative;
+          transition: border-color .16s ease, transform .16s ease, background .16s ease; }
+  .card:hover { border-color: rgba(95,230,164,0.4); transform: translateY(-2px); background: var(--bg-hover); }
+  .kicker { font-size: 10.5px; letter-spacing: 1.1px; text-transform: uppercase;
+            color: var(--ink-faint); font-weight: 700; margin-bottom: 7px; }
+  .kicker em { font-style: normal; color: var(--sea); }
+  .card h3 { font-size: 16.5px; margin: 0 0 8px; font-weight: 600; color: var(--ink);
+             font-family: "Space Grotesk", sans-serif; }
+  .card p.why { font-size: 13px; line-height: 1.55; color: var(--ink-dim); margin: 0 0 14px; }
+  .big { font-family: "IBM Plex Mono", monospace; font-size: 27px; font-weight: 600;
+         letter-spacing: -1px; color: var(--moss); line-height: 1.1; }
+  .biglab { font-size: 11px; color: var(--ink-faint); margin-top: 3px; }
+  .spread { margin: 13px 0 11px; }
+  .track { height: 6px; background: var(--bg-inset); border-radius: 4px; position: relative; }
+  .fillpt { position: absolute; top: -3px; width: 12px; height: 12px; border-radius: 50%;
+            background: var(--moss); box-shadow: 0 0 8px var(--moss-glow); transform: translateX(-50%); }
+  .ends { display: flex; justify-content: space-between; font-size: 10.5px;
+          color: var(--ink-faint); margin-top: 7px; font-family: "IBM Plex Mono", monospace; }
+  .chip { display: inline-block; font-size: 11px; padding: 3px 9px; border-radius: 999px;
+          margin: 0 5px 5px 0; font-weight: 600; }
+  .chip-cov { background: rgba(79,214,236,0.12); color: var(--sea); }
+  .chip-warn { background: rgba(255,192,97,0.12); color: var(--amber); }
+  .src { font-size: 11.5px; color: var(--ink-faint); margin-top: 10px; }
+  .src a { color: var(--sea); }
+
+  /* detail drawer */
+  .scrim { position: fixed; inset: 0; background: rgba(4,8,11,.72); backdrop-filter: blur(3px);
+           display: none; z-index: 80; }
+  .scrim.on { display: block; }
+  .drawer { position: fixed; top: 0; right: 0; height: 100%; width: min(620px, 100%);
+            background: var(--bg-raise); border-left: 1px solid var(--line-strong);
+            z-index: 90; transform: translateX(100%); transition: transform .26s ease;
+            overflow-y: auto; }
+  .drawer.on { transform: none; }
+  .dhead { position: sticky; top: 0; background: var(--bg-raise); padding: 20px 26px 16px;
+           border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; gap: 14px; }
+  .dhead h2 { font-family: "Space Grotesk", sans-serif; font-size: 21px; margin: 0 0 4px; }
+  .dclose { margin-left: auto; background: none; border: 1px solid var(--line-strong);
+            color: var(--ink-dim); border-radius: 8px; width: 32px; height: 32px;
+            cursor: pointer; font-size: 16px; flex: none; }
+  .dclose:hover { color: var(--ink); background: rgba(255,255,255,.06); }
+  .dbody { padding: 20px 26px 60px; }
+  .about { margin: 6px 0 24px; }
+  .about dt { font-size: 10.5px; letter-spacing: 1.3px; text-transform: uppercase;
+              color: var(--ink-faint); font-weight: 700; margin-top: 15px; }
+  .about dd { margin: 5px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-dim); }
+  .about dd.strong { color: var(--ink); }
+  .cav { margin-top: 16px; padding: 11px 13px; border-radius: 9px; font-size: 12.5px;
+         line-height: 1.55; background: rgba(255,192,97,0.09);
+         border: 1px solid rgba(255,192,97,0.26); color: var(--amber); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #16222a; }
+  th { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; color: var(--ink-faint); }
+  td.num { text-align: right; font-family: "IBM Plex Mono", monospace; color: var(--ink); }
+  td.na { text-align: right; color: var(--ink-faint); font-style: italic; font-size: 12px; }
+  .cite { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .cbtn { font-size: 12.5px; padding: 8px 14px; border-radius: 999px; cursor: pointer;
+          border: 1px solid var(--line-strong); background: transparent; color: var(--ink); }
+  .cbtn:hover { background: rgba(255,255,255,.05); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="crumbs"><a href="/home.html">TasMap</a> · <a href="/">map</a> · <a href="/regions.html">councils</a> · <a href="/compare.html">compare</a></div>
+  <h1>Data by topic</h1>
+  <p class="sub">Every figure TasMap holds for Tasmania's 29 councils, grouped by topic.
+     Each card shows what the metric counts, the median council, and the spread from lowest
+     to highest. Open one for its full definition, how it is measured, and every council's figure.</p>
+
+  <div class="topics" id="topics"></div>
+  <div id="sections"></div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"></aside>
+
+<script>
+const E = id => document.getElementById(id);
+async function api(p) { const r = await fetch(p); const j = await r.json();
+  if (!j.success) throw new Error(j.error || 'failed'); return j.data; }
+let CAT = null, FILTER = null;
+
+const fmtv = (v, unit) => {
+  if (v === null || v === undefined) return '—';
+  const n = (unit === '%') ? v.toFixed(1)
+          : (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString()
+          : (Number.isInteger(v) ? v : v.toFixed(1)));
+  return n + (unit && unit !== 'persons' ? ' ' + unit : '');
+};
+
+function cardHtml(m) {
+  // where the median sits between lowest and highest, as a position on the track
+  const span = (m.max - m.min) || 1;
+  const pos = Math.min(98, Math.max(2, ((m.median - m.min) / span) * 100));
+  const cov = m.councils_with_data < 29
+    ? `<span class="chip chip-warn">${m.councils_with_data} of 29 councils</span>`
+    : `<span class="chip chip-cov">all 29 councils</span>`;
+  return `<div class="card" data-metric="${m.metric}">
+    <div class="kicker">${(m.domain||'').toUpperCase()} · <em>${m.subtopic}</em></div>
+    <h3>${m.label}</h3>
+    ${m.counts ? `<p class="why">${m.counts}</p>` : ''}
+    <div class="big">${fmtv(m.median, m.unit)}</div>
+    <div class="biglab">median council · ${m.period}</div>
+    <div class="spread">
+      <div class="track"><div class="fillpt" style="left:${pos}%"></div></div>
+      <div class="ends"><span>${fmtv(m.min, m.unit)} ${m.min_lga||''}</span>
+                        <span>${m.max_lga||''} ${fmtv(m.max, m.unit)}</span></div>
+    </div>
+    ${cov}
+    <div class="src">${m.source}</div>
+  </div>`;
+}
+
+function render() {
+  const secs = [];
+  for (const [topic, d] of Object.entries(CAT.topics)) {
+    if (FILTER && FILTER !== topic) continue;
+    // group the topic's metrics by subtopic, like a reader would browse them
+    const bySub = {};
+    d.metrics.forEach(m => (bySub[m.subtopic] = bySub[m.subtopic] || []).push(m));
+    for (const [sub, list] of Object.entries(bySub)) {
+      secs.push(`<p class="sectionhead">${d.label} · <i>${sub}</i> · ${list.length}</p>
+                 <div class="grid">${list.map(cardHtml).join('')}</div>`);
+    }
+  }
+  E('sections').innerHTML = secs.join('');
+  document.querySelectorAll('.card').forEach(c =>
+    c.addEventListener('click', () => openDetail(c.dataset.metric)));
+}
+
+async function openDetail(metric) {
+  const m = Object.values(CAT.topics).flatMap(t => t.metrics).find(x => x.metric === metric);
+  E('drawer').innerHTML = `<div class="dhead"><div>
+      <div class="kicker">${(m.domain||'').toUpperCase()} · <em>${m.subtopic}</em></div>
+      <h2>${m.label}</h2></div>
+      <button class="dclose" id="dx">×</button></div>
+    <div class="dbody"><div class="empty">Loading councils…</div></div>`;
+  E('scrim').classList.add('on'); E('drawer').classList.add('on');
+  E('dx').onclick = closeDetail;
+
+  const rank = await api('/api/lga/rank?metric=' + encodeURIComponent(metric));
+  const rows = rank.ranked.map(r =>
+    `<tr><td>#${r.rank}</td><td>${r.lga}</td><td class="num">${fmtv(r.value, m.unit)}</td></tr>`).join('');
+  const miss = (rank.missing || []).map(l =>
+    `<tr><td>—</td><td>${l}</td><td class="na">not available</td></tr>`).join('');
+
+  E('drawer').querySelector('.dbody').innerHTML = `
+    <dl class="about">
+      <dt>Published by</dt><dd class="strong">${m.source}</dd>
+      ${m.counts   ? `<dt>What it counts</dt><dd>${m.counts}</dd>` : ''}
+      ${m.matters  ? `<dt>Why it matters</dt><dd>${m.matters}</dd>` : ''}
+      ${m.measured ? `<dt>How it is measured</dt><dd>${m.measured}</dd>` : ''}
+      <dt>Period</dt><dd>${m.period}</dd>
+      <dt>Coverage</dt><dd>${m.councils_with_data} of 29 councils have a figure</dd>
+    </dl>
+    ${m.caveat ? `<div class="cav"><b>Read with care.</b> ${m.caveat}</div>` : ''}
+    <p class="sectionhead" style="margin-top:26px">Every council · ${rank.period}</p>
+    <table><thead><tr><th>Rank</th><th>Council</th><th class="num">${m.unit || ''}</th></tr></thead>
+      <tbody>${rows}${miss}</tbody></table>
+    <p class="src" style="margin-top:12px">${rank.note || ''}</p>
+    <div class="cite">
+      ${m.source_url ? `<a class="cbtn" href="${m.source_url}" target="_blank" rel="noopener">Open the publisher ↗</a>` : ''}
+      <button class="cbtn" id="copycite">Copy citation</button>
+    </div>`;
+  const cite = `${m.label} (${m.period}). ${m.source}. Retrieved via TasMap.`;
+  E('copycite').onclick = () => {
+    navigator.clipboard?.writeText(cite);
+    E('copycite').textContent = 'Citation copied';
+    setTimeout(() => E('copycite').textContent = 'Copy citation', 1600);
+  };
+}
+function closeDetail() {
+  E('scrim').classList.remove('on'); E('drawer').classList.remove('on');
+}
+E('scrim').addEventListener('click', closeDetail);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+
+(async () => {
+  CAT = await api('/api/lga/catalogue');
+  E('topics').innerHTML =
+    `<div class="topic on" data-t=""><b>All topics</b><span>${CAT.total_metrics} metrics</span></div>` +
+    Object.entries(CAT.topics).map(([k, d]) =>
+      `<div class="topic" data-t="${k}"><b>${d.label}</b><span>${d.count} metric${d.count>1?'s':''}</span></div>`).join('');
+  document.querySelectorAll('.topic').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('.topic').forEach(x => x.classList.remove('on'));
+    t.classList.add('on'); FILTER = t.dataset.t || null; render();
+  }));
+  render();
+})().catch(e => E('sections').innerHTML = `<p class="sub">Error: ${e.message}</p>`);
+</script>
+</body>
+</html>

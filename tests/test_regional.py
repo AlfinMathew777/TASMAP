@@ -234,7 +234,22 @@ class TestEpaAir(unittest.TestCase):
         from regions_lga import metrics_for
         m = [x for x in metrics_for(con, "Launceston") if x["metric"] == "pm25_indicative"]
         self.assertEqual(m[0]["value"], 5.0)        # (4+6)/2
-        self.assertIn("avg of 2 stations", m[0]["label"])
+
+    def test_label_is_identical_for_every_council(self):
+        """The label names the METRIC, so it cannot vary per council.
+
+        Embedding the station count ("avg of 5 stations") made one metric read
+        as four different metrics in the by-topic catalogue.
+        """
+        import ingest_epa_air as ea
+        con = _db()
+        ea.ingest(con, features=self._feats())
+        from regions_lga import metrics_for
+        labels = set()
+        for lga in ("Launceston", "Hobart"):
+            labels.update(x["label"] for x in metrics_for(con, lga)
+                          if x["metric"] == "pm25_indicative")
+        self.assertEqual(len(labels), 1, f"label varies per council: {labels}")
 
     def test_invalid_reading_excluded(self):
         import ingest_epa_air as ea

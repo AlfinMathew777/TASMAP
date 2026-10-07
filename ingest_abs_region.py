@@ -96,8 +96,8 @@ def ingest(con, cube_path: str | None = None) -> dict:
         density = xlsx.num(r[10])       # persons/km2
         for metric, label, value, unit, domain in (
             ("erp_population", "Estimated resident population", erp, "persons", "people"),
-            ("population_change", "Population change (year)", change, "persons", "people"),
-            ("population_change_pct", "Population change (year)", change_pct, "%", "people"),
+            ("population_change", "Population change (people)", change, "persons", "people"),
+            ("population_change_pct", "Population change (rate)", change_pct, "%", "people"),
             ("population_density", "Population density", density, "persons/km2", "people"),
         ):
             if value is None:

@@ -79,8 +79,9 @@ def ingest(con, features: list | None = None) -> dict:
             continue
         avg = round(sum(readings) / len(readings), 1)
         n = len(readings)
-        label = ("PM2.5 — latest indicative reading"
-                 + (f" (avg of {n} stations)" if n > 1 else ""))
+        # The label names the metric and must be identical for every council.
+        # Embedding the station count here made one metric look like four.
+        label = "PM2.5 — latest indicative reading"
         store_metric(con, lga, "pm25_indicative", label, avg,
                      unit="µg/m³", period=period, domain="environment",
                      source=SOURCE, source_url=SOURCE_URL, grade="sourced")
