@@ -454,3 +454,24 @@ class TestServingPerformance(unittest.TestCase):
         self.assertNotIn('dot.on("click"', draw,
                          "per-marker click handlers must be delegated to the group")
         self.assertIn("featureGroup", draw)
+
+    def test_live_reads_are_never_cached(self):
+        """A user's search and the field key must not be served from cache."""
+        import server
+        self.assertIn("/api/search", server.NEVER_CACHE)
+        self.assertIn("/api/fieldkey", server.NEVER_CACHE)
+
+    def test_cache_has_a_time_ceiling(self):
+        """Endpoints that read the clock must not serve a stale answer
+        indefinitely just because no row changed."""
+        import server
+        self.assertTrue(0 < server.CACHE_TTL_SECONDS <= 600)
+
+    def test_expensive_views_are_prewarmed(self):
+        """Caching alone only helps the second visitor; the first still waited
+        seconds. These are built at startup instead."""
+        import server
+        paths = {p for p, _ in server.PREWARM}
+        for must in ("/api/island", "/api/markers", "/api/startups",
+                     "/api/council", "/api/federal"):
+            self.assertIn(must, paths)

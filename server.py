@@ -254,14 +254,27 @@ def _data_version(con):
     return (b[0], b[1], m[0], m[1])
 
 
+# Reads that must always be live: user-typed search, and anything whose answer
+# is a secret or a one-shot action.
+NEVER_CACHE = {"/api/search", "/api/fieldkey"}
+
+# A ceiling so endpoints that read the clock cannot serve a stale answer for
+# long, even when no data has changed.
+CACHE_TTL_SECONDS = 120
+
+
 def cached(name, con, build):
     """Return a cached payload for `name`, rebuilding when the data changed."""
+    import time as _t
     key = _data_version(con)
+    now = _t.monotonic()
     hit = _CACHE.get(name)
-    if hit and hit[0] == key:
+    if hit and hit[0] == key and (now - hit[2]) < CACHE_TTL_SECONDS:
         return hit[1]
     payload = build()
-    _CACHE[name] = (key, payload)
+    if len(_CACHE) > 300:                 # bounded; these are small summaries
+        _CACHE.clear()
+    _CACHE[name] = (key, payload, now)
     return payload
 
 
@@ -1231,7 +1244,16 @@ class Handler(SimpleHTTPRequestHandler):
         except sqlite3.Error as exc:
             return self._send_json(envelope(error=f"database error: {exc}"), 500)
         try:
-            data = handler(con, parse_qs(parsed.query))
+            params = parse_qs(parsed.query)
+            if parsed.path in NEVER_CACHE:
+                data = handler(con, params)
+            else:
+                # Every GET here is a pure read of the data, so the answer can
+                # be reused until the data changes. Keyed on path+query, and
+                # given a short ceiling so anything that reads the clock
+                # (open-now, live air readings) still refreshes.
+                data = cached(parsed.path + "?" + parsed.query, con,
+                              lambda: handler(con, params))
             self._send_json(envelope(data=data))
         except ValueError as exc:
             self._send_json(envelope(error=str(exc)), 400)
@@ -1343,8 +1365,56 @@ def _make_server():
         return ThreadingHTTPServer((HOST, PORT), Handler)
 
 
+# Views worth having ready before anyone clicks. Each is (path, query).
+PREWARM = [
+    ("/api/island", ""), ("/api/markers", ""), ("/api/patterns", ""),
+    ("/api/lga", ""), ("/api/lga/catalogue", ""), ("/api/ecosystem", ""),
+    ("/api/startups", ""), ("/api/council", ""), ("/api/ladder", ""),
+    ("/api/accuracy", ""), ("/api/segments", ""), ("/api/premium_index", ""),
+    ("/api/churn", ""), ("/api/tax_map", ""), ("/api/federal", ""),
+    ("/api/demand_rings", ""), ("/api/data_health", ""), ("/api/oracle", ""),
+]
+
+
+def _prewarm():
+    """Build the expensive views once, in the background, at startup.
+
+    Caching alone only helps the SECOND visitor to a view; the first still
+    waited seconds. This pays that cost before anyone clicks, using the same
+    cache keys the request dispatcher uses. Failures are ignored on purpose:
+    a warm-up must never stop the server from serving.
+    """
+    import time as _t
+    _t.sleep(0.4)                      # let the socket come up first
+    try:
+        con = connect()
+    except Exception:
+        return
+    try:
+        # every sector cluster, plus the flat views
+        targets = list(PREWARM)
+        try:
+            clusters = ROUTES["/api/sector_list"](con, {})
+            for c in clusters.get("clusters", []):
+                targets.append(("/api/sector", f"cluster={c['key']}"))
+        except Exception:
+            pass
+        for path, query in targets:
+            handler = ROUTES.get(path)
+            if handler is None:
+                continue
+            try:
+                params = parse_qs(query)
+                cached(path + "?" + query, con, lambda h=handler, p=params: h(con, p))
+            except Exception:
+                continue               # one bad view must not stop the rest
+    finally:
+        con.close()
+
+
 def main():
     server = _make_server()
+    threading.Thread(target=_prewarm, daemon=True).start()
     print(f"TasMap running at http://localhost:{PORT}")
     _warn_if_empty()
     print(f"Field app (phone, same Wi-Fi): http://{lan_ip()}:{PORT}/field.html")
