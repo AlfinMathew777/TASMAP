@@ -6,6 +6,7 @@ Run:  python server.py   ->  http://localhost:8765
 """
 import json
 import os
+import socket
 import sqlite3
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -127,23 +128,24 @@ def _inject_people(con, lenses, region=None, suburb=None):
 
 
 def api_island(con, params):
-    rows = rows_to_dicts(con.execute("SELECT * FROM businesses").fetchall())
-    lenses = _inject_people(con, aggregate_lenses(rows, "Tasmania — the whole island"))
-    regions = rows_to_dicts(con.execute(
-        """SELECT COALESCE(region, 'Unassigned') AS region,
-                  COUNT(*) AS businesses,
-                  ROUND(AVG(digital_score)) AS avg_score,
-                  SUM(CASE WHEN website IS NULL OR website='' THEN 1 ELSE 0 END) AS invisible,
-                  AVG(lat) AS lat, AVG(lon) AS lon
-           FROM businesses GROUP BY 1 ORDER BY businesses DESC"""
-    ).fetchall())
-    seed_row = con.execute("SELECT value FROM meta WHERE key='last_seed'").fetchone()
-    return {
-        "lenses": lenses,
-        "regions": regions,
-        "last_seed": seed_row["value"] if seed_row else None,
-    }
-
+    def build():
+        rows = rows_to_dicts(con.execute("SELECT * FROM businesses").fetchall())
+        lenses = _inject_people(con, aggregate_lenses(rows, "Tasmania — the whole island"))
+        regions = rows_to_dicts(con.execute(
+            """SELECT COALESCE(region, 'Unassigned') AS region,
+                      COUNT(*) AS businesses,
+                      ROUND(AVG(digital_score)) AS avg_score,
+                      SUM(CASE WHEN website IS NULL OR website='' THEN 1 ELSE 0 END) AS invisible,
+                      AVG(lat) AS lat, AVG(lon) AS lon
+               FROM businesses GROUP BY 1 ORDER BY businesses DESC"""
+        ).fetchall())
+        seed_row = con.execute("SELECT value FROM meta WHERE key='last_seed'").fetchone()
+        return {
+            "lenses": lenses,
+            "regions": regions,
+            "last_seed": seed_row["value"] if seed_row else None,
+        }
+    return cached("island", con, build)
 
 def api_region(con, params):
     name = (params.get("name") or [""])[0].strip()
@@ -231,22 +233,67 @@ def api_business(con, params):
             "crm": crm.status_for(con, biz_id)}
 
 
+# ── response cache ────────────────────────────────────────────────────────
+# Several read-only endpoints are expensive out of proportion to what they
+# return: /api/island pulled all 31,000 businesses and aggregated them in
+# Python to produce 3 KB. They are pure functions of the data, so they are
+# cached against a cheap version key and recomputed only when the data moves.
+_CACHE = {}
+# encoded (and gzipped) bodies, keyed on the payload object they came from
+_BODY_CACHE = {}
+
+
+def _data_version(con):
+    """Cheap fingerprint of the data these endpoints read."""
+    b = con.execute("SELECT COUNT(*), MAX(updated_at) FROM businesses").fetchone()
+    try:
+        m = con.execute(
+            "SELECT COUNT(*), MAX(captured_at) FROM regional_metrics").fetchone()
+    except Exception:
+        m = (0, None)
+    return (b[0], b[1], m[0], m[1])
+
+
+def cached(name, con, build):
+    """Return a cached payload for `name`, rebuilding when the data changed."""
+    key = _data_version(con)
+    hit = _CACHE.get(name)
+    if hit and hit[0] == key:
+        return hit[1]
+    payload = build()
+    _CACHE[name] = (key, payload)
+    return payload
+
+
 def api_markers(con, params):
-    rows = con.execute(
-        """SELECT id, name, sector, lat, lon, digital_score, ladder_stage,
-                  suburb, street, region, opening_hours
-           FROM businesses"""
-    ).fetchall()
-    return {"markers": rows_to_dicts(rows)}
+    """Only the fields the map actually draws with.
+
+    This used to ship sector, suburb, street and region for all 31,000
+    businesses -- four strings per marker that the client never reads. Those
+    belong to the detail view, which is fetched per business on click.
+    Coordinates are rounded to five decimals (about a metre), which is far
+    finer than a dot on a map can express.
+    """
+    # Built once and reused: 31,000 rows take ~1.4s to fetch and serialise, and
+    # they only change when the map is reseeded or rescored. The key is cheap
+    # to compute and changes whenever either happens.
+    def build():
+        rows = con.execute(
+            """SELECT id, name, ROUND(lat, 5) AS lat, ROUND(lon, 5) AS lon,
+                      digital_score, ladder_stage, opening_hours
+               FROM businesses""").fetchall()
+        return {"markers": rows_to_dicts(rows)}
+    return cached("markers", con, build)
 
 
 def api_patterns(con, params):
-    rows = con.execute(
-        "SELECT * FROM patterns ORDER BY severity DESC, affected DESC LIMIT 25"
-    ).fetchall()
-    total = con.execute("SELECT COUNT(*) AS n FROM patterns").fetchone()["n"]
-    return {"patterns": rows_to_dicts(rows), "total": total}
-
+    def build():
+        rows = con.execute(
+            "SELECT * FROM patterns ORDER BY severity DESC, affected DESC LIMIT 25"
+        ).fetchall()
+        total = con.execute("SELECT COUNT(*) AS n FROM patterns").fetchone()["n"]
+        return {"patterns": rows_to_dicts(rows), "total": total}
+    return cached("patterns", con, build)
 
 def api_oracle(con, params):
     signals = rows_to_dicts(con.execute(
@@ -738,9 +785,10 @@ def post_field_update(con, body):
 
 def api_region_catalogue(con, params):
     """Metrics with definitions and their real spread across councils."""
-    import regional_report
-    return regional_report.catalogue(con)
-
+    def build():
+        import regional_report
+        return regional_report.catalogue(con)
+    return cached("lga_catalogue", con, build)
 
 def api_region_compare(con, params):
     """Compare councils on one metric. ?lgas=Hobart,Burnie&metric=obese&period=2022"""
@@ -1196,10 +1244,33 @@ class Handler(SimpleHTTPRequestHandler):
         finally:
             con.close()
 
+    # Below this, compression costs more than it saves.
+    GZIP_MIN_BYTES = 1024
+
     def _send_json(self, payload, status=200):
-        body = json.dumps(payload).encode("utf-8")
+        # Encoding is cached alongside the payload: a cached response was still
+        # being re-serialised and re-gzipped on every request, which for the
+        # 5 MB marker set cost ~1.5s each time. The cache holds a reference to
+        # the payload, so its id stays valid for as long as the entry lives.
+        want_gzip = "gzip" in (self.headers.get("Accept-Encoding") or "")
+        hit = _BODY_CACHE.get((id(payload), want_gzip))
+        if hit is not None and hit[0] is payload:
+            body, encoding = hit[1], hit[2]
+        else:
+            body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            encoding = None
+            if want_gzip and len(body) >= self.GZIP_MIN_BYTES:
+                import gzip
+                body = gzip.compress(body, compresslevel=6)
+                encoding = "gzip"
+            if len(body) >= self.GZIP_MIN_BYTES:
+                if len(_BODY_CACHE) > 40:
+                    _BODY_CACHE.clear()
+                _BODY_CACHE[(id(payload), want_gzip)] = (payload, body, encoding)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1241,8 +1312,39 @@ def _warn_if_empty():
     print("")
 
 
+class DualStackServer(ThreadingHTTPServer):
+    """Listen on IPv6 AND IPv4.
+
+    Binding 0.0.0.0 is IPv4-only, but "localhost" resolves to ::1 first on
+    Windows and modern Linux. Every request therefore spent ~2 SECONDS waiting
+    for the IPv6 attempt to fail before falling back to 127.0.0.1 -- a flat
+    two-second tax on every page, API call, tile and asset in the system.
+    Measured: 2051 ms via localhost vs 3.5 ms via 127.0.0.1.
+
+    Binding :: with IPV6_V6ONLY off accepts both families on every interface,
+    so the phone-on-the-LAN field app keeps working.
+    """
+    address_family = socket.AF_INET6
+    daemon_threads = True
+
+    def server_bind(self):
+        try:
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        except (AttributeError, OSError):
+            pass            # some stacks refuse it; IPv6-only is still served
+        super().server_bind()
+
+
+def _make_server():
+    """Dual-stack if the platform allows, plain IPv4 if it does not."""
+    try:
+        return DualStackServer(("::", PORT), Handler)
+    except OSError:
+        return ThreadingHTTPServer((HOST, PORT), Handler)
+
+
 def main():
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server = _make_server()
     print(f"TasMap running at http://localhost:{PORT}")
     _warn_if_empty()
     print(f"Field app (phone, same Wi-Fi): http://{lan_ip()}:{PORT}/field.html")

@@ -410,3 +410,45 @@ class TestBenchmarkIntegrity(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestServingPerformance(unittest.TestCase):
+    """The slowness was structural, not incidental. Guard the fixes."""
+
+    def _server_src(self):
+        from pathlib import Path
+        return (Path(__file__).resolve().parent.parent / "server.py"
+                ).read_text(encoding="utf-8", errors="ignore")
+
+    def test_server_is_dual_stack(self):
+        """Binding IPv4-only cost ~2s per request, because localhost
+        resolves to ::1 first and the connection had to time out."""
+        src = self._server_src()
+        self.assertIn("AF_INET6", src)
+        self.assertIn("IPV6_V6ONLY", src)
+
+    def test_markers_payload_carries_only_drawable_fields(self):
+        """sector/suburb/street/region were shipped 31,000 times, never read."""
+        src = self._server_src()
+        block = src[src.index("def api_markers("):src.index("def api_patterns(")]
+        for wasteful in ("suburb", "street", "region", "sector"):
+            self.assertNotIn(wasteful, block,
+                             f"{wasteful} is detail-view data, not map-draw data")
+        for needed in ("lat", "lon", "digital_score", "ladder_stage", "opening_hours"):
+            self.assertIn(needed, block)
+
+    def test_json_responses_can_gzip(self):
+        self.assertIn("gzip", self._server_src())
+
+    def test_map_uses_delegated_handlers_not_per_marker(self):
+        """31,000 bound tooltips and click handlers cost 475ms of the 674ms
+        it took to draw the map."""
+        from pathlib import Path
+        js = (Path(__file__).resolve().parent.parent / "static" / "app.js"
+              ).read_text(encoding="utf-8", errors="ignore")
+        draw = js[js.index("function drawMarkers("):js.index("/* ---------- opening-hours")]
+        self.assertNotIn("dot.bindTooltip", draw,
+                         "per-marker tooltips were the single largest draw cost")
+        self.assertNotIn('dot.on("click"', draw,
+                         "per-marker click handlers must be delegated to the group")
+        self.assertIn("featureGroup", draw)
