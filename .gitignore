@@ -31,3 +31,4 @@ pylibs/
 # third-party directory imports (large, not ours to redistribute)
 imports/
 _refresh_operators.py
+server.log

@@ -258,9 +258,14 @@ def _data_version(con):
 # is a secret or a one-shot action.
 NEVER_CACHE = {"/api/search", "/api/fieldkey"}
 
-# A ceiling so endpoints that read the clock cannot serve a stale answer for
-# long, even when no data has changed.
-CACHE_TTL_SECONDS = 120
+# The data-version key is the real invalidator: it changes whenever a row
+# changes, so a cached answer is correct for as long as the data stands still.
+# A blanket time limit was therefore wrong -- it just made the first visitor
+# after any quiet spell pay the full rebuild again (measured: /api/startups
+# back to 3758ms two minutes after warm-up). Only endpoints whose answer
+# depends on the clock, rather than on the rows, need a short ceiling.
+CACHE_TTL_SECONDS = 120            # applied to CLOCK_SENSITIVE only
+CLOCK_SENSITIVE = {"/api/verify_queue", "/api/field_tasks", "/api/prospects"}
 
 
 def cached(name, con, build):
@@ -269,8 +274,10 @@ def cached(name, con, build):
     key = _data_version(con)
     now = _t.monotonic()
     hit = _CACHE.get(name)
-    if hit and hit[0] == key and (now - hit[2]) < CACHE_TTL_SECONDS:
-        return hit[1]
+    if hit and hit[0] == key:
+        path = name.split("?", 1)[0]
+        if path not in CLOCK_SENSITIVE or (now - hit[2]) < CACHE_TTL_SECONDS:
+            return hit[1]
     payload = build()
     if len(_CACHE) > 300:                 # bounded; these are small summaries
         _CACHE.clear()
@@ -1412,9 +1419,34 @@ def _prewarm():
         con.close()
 
 
+def _keep_warm(interval=60):
+    """Re-warm the expensive views whenever the data changes.
+
+    The daily pipeline and every ingest shift the data version, which
+    correctly invalidates the cache -- but then the next person to click pays
+    the rebuild. This notices the change in the background and pays it first.
+    """
+    import time as _t
+    last = None
+    while True:
+        _t.sleep(interval)
+        try:
+            con = connect()
+            try:
+                version = _data_version(con)
+            finally:
+                con.close()
+            if version != last:
+                last = version
+                _prewarm()
+        except Exception:
+            continue
+
+
 def main():
     server = _make_server()
     threading.Thread(target=_prewarm, daemon=True).start()
+    threading.Thread(target=_keep_warm, daemon=True).start()
     print(f"TasMap running at http://localhost:{PORT}")
     _warn_if_empty()
     print(f"Field app (phone, same Wi-Fi): http://{lan_ip()}:{PORT}/field.html")
