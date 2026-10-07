@@ -91,20 +91,45 @@ CREATE TABLE IF NOT EXISTS regional_metrics (
     source_url TEXT,
     grade      TEXT NOT NULL DEFAULT 'sourced',
     captured_at TEXT NOT NULL,      -- when WE fetched it
+    period_sort TEXT,               -- sortable form of period, e.g. 2024-12
     PRIMARY KEY (lga, metric, period)
 );
 CREATE INDEX IF NOT EXISTS idx_regional_metrics_lga ON regional_metrics(lga);
 CREATE INDEX IF NOT EXISTS idx_regional_metrics_metric ON regional_metrics(metric);
+
+-- A reference value for a whole area (Tasmania, Australia) that a council
+-- figure can be read against. Kept apart from regional_metrics because it is
+-- NOT a council: mixing them would let a state figure be ranked as if it were
+-- one of the 29.
+CREATE TABLE IF NOT EXISTS metric_benchmarks (
+    metric     TEXT NOT NULL,
+    scope      TEXT NOT NULL,       -- 'TAS' | 'AUS'
+    period     TEXT NOT NULL,
+    value      REAL,
+    unit       TEXT,
+    source     TEXT NOT NULL,
+    source_url TEXT,
+    captured_at TEXT NOT NULL,
+    PRIMARY KEY (metric, scope, period)
+);
 """
 
 
 def ensure_table(con):
     con.executescript(SCHEMA)
+    # CREATE TABLE IF NOT EXISTS cannot add a column to a table that already
+    # exists, so bring older databases forward explicitly.
+    have = {c[1] for c in con.execute("PRAGMA table_info(regional_metrics)")}
+    if "period_sort" not in have:
+        con.execute("ALTER TABLE regional_metrics ADD COLUMN period_sort TEXT")
+        con.execute("UPDATE regional_metrics SET period_sort = period "
+                    "WHERE period_sort IS NULL")
     con.commit()
 
 
 def store_metric(con, lga, metric, label, value, *, unit=None, period=None,
-                 domain=None, source, source_url=None, grade=SOURCED):
+                 domain=None, source, source_url=None, grade=SOURCED,
+                 period_sort=None):
     """Upsert one published figure for one LGA. Unknown values stay NULL.
 
     Refuses an unknown LGA name so a typo cannot create a phantom council.
@@ -115,15 +140,17 @@ def store_metric(con, lga, metric, label, value, *, unit=None, period=None,
     con.execute(
         """INSERT INTO regional_metrics
              (lga, metric, label, value, unit, period, domain, source,
-              source_url, grade, captured_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)
+              source_url, grade, captured_at, period_sort)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(lga, metric, period) DO UPDATE SET
+             period_sort=excluded.period_sort,
              label=excluded.label, value=excluded.value, unit=excluded.unit,
              domain=excluded.domain, source=excluded.source,
              source_url=excluded.source_url, grade=excluded.grade,
              captured_at=excluded.captured_at""",
         (lga, metric, label, value, unit, period, domain, source,
-         source_url, grade, datetime.now(timezone.utc).isoformat()))
+         source_url, grade, datetime.now(timezone.utc).isoformat(),
+         period_sort or period))
 
 
 def metrics_for(con, lga):
@@ -140,3 +167,40 @@ def coverage(con):
     rows = con.execute("SELECT COUNT(*) FROM regional_metrics").fetchone()[0]
     return {"lgas_with_data": lgas, "of_total_lgas": len(LGAS),
             "distinct_metrics": metrics, "total_values": rows}
+
+
+def store_benchmark(con, metric, scope, period, value, *, unit=None,
+                    source, source_url=None):
+    """A Tasmania- or Australia-wide reference value for a metric.
+
+    Deliberately NOT in regional_metrics: a state figure is not a council and
+    must never be rankable among the 29.
+    """
+    from datetime import datetime, timezone
+    if scope not in ("TAS", "AUS"):
+        raise ValueError(f"benchmark scope must be TAS or AUS, got {scope!r}")
+    con.execute(
+        """INSERT INTO metric_benchmarks
+             (metric, scope, period, value, unit, source, source_url, captured_at)
+           VALUES (?,?,?,?,?,?,?,?)
+           ON CONFLICT(metric, scope, period) DO UPDATE SET
+             value=excluded.value, unit=excluded.unit, source=excluded.source,
+             source_url=excluded.source_url, captured_at=excluded.captured_at""",
+        (metric, scope, period, value, unit, source, source_url,
+         datetime.now(timezone.utc).isoformat()))
+
+
+def benchmark_for(con, metric, scope="TAS"):
+    """The most recently captured benchmark for a metric, or None."""
+    r = con.execute(
+        """SELECT * FROM metric_benchmarks WHERE metric=? AND scope=?
+           ORDER BY captured_at DESC LIMIT 1""", (metric, scope)).fetchone()
+    return dict(r) if r else None
+
+
+def history(con, lga, metric):
+    """Ordered time series for one council and metric."""
+    return [dict(r) for r in con.execute(
+        """SELECT period, period_sort, value, unit FROM regional_metrics
+           WHERE lga=? AND metric=? AND value IS NOT NULL
+           ORDER BY COALESCE(period_sort, period)""", (lga, metric))]

@@ -148,6 +148,11 @@ def compare(con, lgas: list[str], metric: str, period: str | None = None) -> dic
     return out
 
 
+# units that are a raw tally rather than a rate: a council's figure cannot be
+# differenced against the state's.
+COUNT_UNITS = frozenset({"persons", "venues"})
+
+
 def catalogue(con) -> dict:
     """Every metric with its definition and the real spread across councils.
 
@@ -160,6 +165,7 @@ def catalogue(con) -> dict:
     """
     import statistics
     from metric_catalog import describe, TOPIC_ORDER, TOPIC_LABEL
+    from regions_lga import benchmark_for
 
     # One card per metric, showing its LATEST period. Re-ingesting a volatile
     # source (an EPA reading, a venue recount) adds periods; a card that listed
@@ -193,7 +199,50 @@ def catalogue(con) -> dict:
             "SELECT lga FROM regional_metrics WHERE metric=? AND period=? AND value=?",
             (r["metric"], r["period"], hi)).fetchone()
         d = describe(r["metric"])
+
+        # the card headline is the median council, so the spark line is the
+        # median across councils at each period -- the same statistic over time
+        series = []
+        for pr in con.execute(
+                """SELECT period, COALESCE(period_sort, period) AS sortkey
+                     FROM regional_metrics WHERE metric=? AND value IS NOT NULL
+                    GROUP BY period ORDER BY sortkey""", (r["metric"],)):
+            pv = [v[0] for v in con.execute(
+                "SELECT value FROM regional_metrics WHERE metric=? AND period=? "
+                "AND value IS NOT NULL", (r["metric"], pr["period"]))]
+            if pv:
+                series.append({"period": pr["period"],
+                               "median": round(statistics.median(pv), 2)})
+        trend = None
+        if len(series) >= 2:
+            delta = series[-1]["median"] - series[0]["median"]
+            trend = {"from": series[0]["period"], "to": series[-1]["period"],
+                     "delta": round(delta, 2), "points": len(series)}
+
+        # A benchmark DIFFERENCE is only meaningful for a rate. Subtracting
+        # Tasmania's total population from a median council's would produce
+        # "-561,068", which says nothing except that one council is not the
+        # whole state. For count metrics the state figure is shown as context
+        # instead, never as a gap.
+        bench = benchmark_for(con, r["metric"], "TAS")
+        against = None
+        if bench and bench["value"] is not None:
+            is_count = (r["unit"] or "").lower() in COUNT_UNITS
+            against = {"scope": "Tasmania", "value": bench["value"],
+                       "period": bench["period"], "source": bench["source"],
+                       "comparable": not is_count}
+            if is_count:
+                against["note"] = ("Tasmania's total, shown for context — a "
+                                   "council count cannot be subtracted from it.")
+            else:
+                against["diff"] = round(mid - bench["value"], 2)
+                against["measure"] = ("percentage points"
+                                      if (r["unit"] or "") == "%" else "difference")
+
         entry = {
+            "series": series if len(series) >= 2 else [],
+            "trend": trend,
+            "against": against,
             "metric": r["metric"], "label": r["label"], "unit": r["unit"],
             "domain": r["domain"], "period": r["period"],
             "source": r["source"], "source_url": r["source_url"],

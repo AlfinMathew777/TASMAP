@@ -53,6 +53,14 @@
           margin: 0 5px 5px 0; font-weight: 600; }
   .chip-cov { background: rgba(79,214,236,0.12); color: var(--sea); }
   .chip-warn { background: rgba(255,192,97,0.12); color: var(--amber); }
+  .spark { margin: 12px 0 4px; }
+  .spark svg { display: block; width: 100%; height: 34px; overflow: visible; }
+  .sparkends { display: flex; justify-content: space-between; font-size: 10px;
+               color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; }
+  .chip-up { background: rgba(255,107,82,0.13); color: var(--red); }
+  .chip-dn { background: rgba(95,230,164,0.13); color: var(--moss); }
+  .chip-flat { background: rgba(255,255,255,0.06); color: var(--ink-dim); }
+  .chip-ctx { background: rgba(182,156,255,0.13); color: var(--violet); }
   .src { font-size: 11.5px; color: var(--ink-faint); margin-top: 10px; }
   .src a { color: var(--sea); }
 
@@ -121,6 +129,49 @@ const fmtv = (v, unit) => {
   return n + (unit && unit !== 'persons' ? ' ' + unit : '');
 };
 
+function spark(m) {
+  const pts = m.series || [];
+  if (pts.length < 2) return '';          // never draw a line through one point
+  const vals = pts.map(p => p.median);
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 1;
+  const W = 100, H = 30;
+  const d = pts.map((p, i) => {
+    const x = (i / (pts.length - 1)) * W;
+    const y = H - ((p.median - lo) / span) * H;
+    return `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  return `<div class="spark">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <path d="${d}" fill="none" stroke="var(--moss)" stroke-width="1.4"
+            vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    </svg>
+    <div class="sparkends"><span>${pts[0].period}</span><span>${pts[pts.length-1].period}</span></div>
+  </div>`;
+}
+
+function chips(m) {
+  let out = '';
+  const t = m.trend;
+  // Direction is stated, never judged. rank_councils() refuses to call a
+  // higher value "better" without a documented direction, so these chips must
+  // not smuggle that judgement back in as red/green. Movement and difference
+  // are shown neutrally; the arrow says which way, not whether it is good.
+  if (t && t.delta !== 0) {
+    const arrow = t.delta > 0 ? '↑' : '↓';
+    out += `<span class="chip chip-flat">${arrow} ${Math.abs(t.delta)}${m.unit === '%' ? ' pts' : ''} since ${t.from}</span>`;
+  }
+  const a = m.against;
+  if (a && a.comparable) {
+    const cls = 'chip-flat';
+    const word = a.diff > 0 ? 'above' : (a.diff < 0 ? 'below' : 'level with');
+    const unit = a.measure === 'percentage points' ? ' pts' : '';
+    out += `<span class="chip ${cls}">${Math.abs(a.diff)}${unit} ${word} Tasmania</span>`;
+  } else if (a) {
+    out += `<span class="chip chip-ctx">Tasmania: ${fmtv(a.value, m.unit)}</span>`;
+  }
+  return out;
+}
+
 function cardHtml(m) {
   // where the median sits between lowest and highest, as a position on the track
   const span = (m.max - m.min) || 1;
@@ -134,12 +185,13 @@ function cardHtml(m) {
     ${m.counts ? `<p class="why">${m.counts}</p>` : ''}
     <div class="big">${fmtv(m.median, m.unit)}</div>
     <div class="biglab">median council · ${m.period}</div>
+    ${spark(m)}
     <div class="spread">
       <div class="track"><div class="fillpt" style="left:${pos}%"></div></div>
       <div class="ends"><span>${fmtv(m.min, m.unit)} ${m.min_lga||''}</span>
                         <span>${m.max_lga||''} ${fmtv(m.max, m.unit)}</span></div>
     </div>
-    ${cov}
+    ${chips(m)}${cov}
     <div class="src">${m.source}</div>
   </div>`;
 }
@@ -185,6 +237,8 @@ async function openDetail(metric) {
       ${m.measured ? `<dt>How it is measured</dt><dd>${m.measured}</dd>` : ''}
       <dt>Period</dt><dd>${m.period}</dd>
       <dt>Coverage</dt><dd>${m.councils_with_data} of 29 councils have a figure</dd>
+      ${m.trend ? `<dt>Trend (median council)</dt><dd>${m.trend.delta > 0 ? 'up' : 'down'} ${Math.abs(m.trend.delta)}${m.unit === '%' ? ' pts' : ''} from ${m.trend.from} to ${m.trend.to}, across ${m.trend.points} readings</dd>` : ''}
+      ${m.against ? `<dt>Tasmania</dt><dd>${fmtv(m.against.value, m.unit)} (${m.against.period})${m.against.comparable ? '' : ' — ' + m.against.note}</dd>` : ''}
     </dl>
     ${m.caveat ? `<div class="cav"><b>Read with care.</b> ${m.caveat}</div>` : ''}
     <p class="sectionhead" style="margin-top:26px">Every council · ${rank.period}</p>

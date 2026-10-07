@@ -102,6 +102,38 @@ def ingest(con, workbook_path: str | None = None) -> dict:
             "coverage": coverage(con)}
 
 
+def ingest_benchmarks(con, workbook_path: str | None = None) -> dict:
+    """Store the Tasmania-wide figure for each health metric.
+
+    The workbook carries a Tasmania row alongside the councils. For comparing
+    Tasmanian councils, the state is the honest yardstick -- it is the
+    population they are part of, measured the same way by the same publisher.
+    """
+    from regions_lga import store_benchmark
+    if workbook_path is None:
+        import tempfile, os
+        workbook_path = os.path.join(tempfile.gettempdir(), "phidu_tas.xlsx")
+        _download(workbook_path)
+
+    sheet = xlsx.named_sheets(workbook_path)[SHEET]
+    rows = xlsx.rows(workbook_path, sheet)
+    tas = next((r for r in rows
+                if len(r) > 1 and str(r[1]).strip() == "Tasmania"), None)
+    if tas is None:
+        raise RuntimeError("no Tasmania row in the PHIDU workbook")
+
+    stored = 0
+    for metric, (label, name_col) in INDICATORS.items():
+        value = _value(tas[name_col + 1]) if len(tas) > name_col else None
+        if value is None:
+            continue
+        store_benchmark(con, metric, "TAS", PERIOD, value, unit="%",
+                        source=SOURCE, source_url=SOURCE_URL)
+        stored += 1
+    con.commit()
+    return {"benchmarks_stored": stored, "scope": "TAS", "period": PERIOD}
+
+
 if __name__ == "__main__":
     con = init_db()
     print("ingesting PHIDU Social Health Atlas (health) by LGA ...")

@@ -33,6 +33,15 @@ DATAFILE_URL = ("https://www.dewr.gov.au/download/16929/"
                 "39896/salm-smoothed-lga-datafiles-asgs-2023-december-quarter-2024/xlsx")
 
 
+def _period_sort(serial) -> str | None:
+    """Sortable YYYY-MM form, so a time series orders correctly."""
+    try:
+        d = datetime(1899, 12, 30) + timedelta(days=int(float(serial)))
+        return d.strftime("%Y-%m")
+    except (TypeError, ValueError):
+        return None
+
+
 def _period(serial) -> str:
     """Excel date serial -> 'Mon YYYY' quarter label."""
     try:
@@ -54,7 +63,9 @@ def _download(path: str) -> str:
     return path
 
 
-def ingest(con, cube_path: str | None = None) -> dict:
+def ingest(con, cube_path: str | None = None, history: bool = True) -> dict:
+    """history=True stores the full quarterly series (Dec 2010 onward);
+    False stores only the latest quarter."""
     ensure_table(con)
     if cube_path is None:
         import tempfile, os
@@ -65,7 +76,12 @@ def ingest(con, cube_path: str | None = None) -> dict:
     rows = xlsx.rows(cube_path, sheet)
     # header row carries the quarter date serials; the last is the latest quarter
     header = next(r for r in rows if "LGA Code" in " ".join(str(c) for c in r))
-    period = _period(header[-1])
+    # every column that parses as a date is one quarter of the series
+    quarters = [(i, _period(h), _period_sort(h)) for i, h in enumerate(header)
+                if _period_sort(h)]
+    if not history:
+        quarters = quarters[-1:]
+    period = quarters[-1][1]
 
     stored = 0
     suppressed = []
@@ -80,17 +96,20 @@ def ingest(con, cube_path: str | None = None) -> dict:
         if lga is None:
             unmatched.append(name)
             continue
-        raw = str(r[-1]).strip()
-        value = None if raw in ("", "-", "n.a.", "np") else xlsx.num(raw)
-        if value is None:
-            suppressed.append(lga)
-        store_metric(con, lga, "unemployment_rate", "Unemployment rate (smoothed)",
-                     value, unit="%", period=period, domain="economy",
-                     source=SOURCE, source_url=SOURCE_URL, grade="sourced")
+        for col, per, sortkey in quarters:
+            raw = str(r[col]).strip() if len(r) > col else ""
+            value = None if raw in ("", "-", "n.a.", "np") else xlsx.num(raw)
+            if value is None and per == period:
+                suppressed.append(lga)
+            store_metric(con, lga, "unemployment_rate", "Unemployment rate (smoothed)",
+                         value, unit="%", period=per, domain="economy",
+                         source=SOURCE, source_url=SOURCE_URL, grade="sourced",
+                         period_sort=sortkey)
         stored += 1
     con.commit()
-    return {"lgas_stored": stored, "period": period, "suppressed": suppressed,
-            "unmatched": unmatched, "coverage": coverage(con)}
+    return {"lgas_stored": stored, "period": period, "quarters": len(quarters),
+            "suppressed": suppressed, "unmatched": unmatched,
+            "coverage": coverage(con)}
 
 
 if __name__ == "__main__":

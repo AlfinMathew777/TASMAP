@@ -353,3 +353,60 @@ class TestPageScrolling(unittest.TestCase):
         for page in ("home.html", "regions.html", "compare.html"):
             self.assertNotIn('class="app"', self._static(page),
                              f"{page} must scroll, so it must not be an app shell")
+
+
+class TestBenchmarkIntegrity(unittest.TestCase):
+    """A benchmark may be shown, but never as a verdict."""
+
+    def test_count_metrics_get_no_difference(self):
+        """A council's population cannot be subtracted from the state's."""
+        from db import init_db
+        from regional_report import catalogue
+        con = init_db()
+        try:
+            cat = catalogue(con)
+        finally:
+            con.close()
+        for topic in cat["topics"].values():
+            for m in topic["metrics"]:
+                a = m.get("against")
+                if not a:
+                    continue
+                if (m["unit"] or "").lower() in ("persons", "venues"):
+                    self.assertFalse(a.get("comparable"),
+                                     f"{m['metric']} is a count; no gap may be shown")
+                    self.assertNotIn("diff", a)
+
+    def test_rate_metrics_compare_in_the_right_measure(self):
+        from db import init_db
+        from regional_report import catalogue
+        con = init_db()
+        try:
+            cat = catalogue(con)
+        finally:
+            con.close()
+        for topic in cat["topics"].values():
+            for m in topic["metrics"]:
+                a = m.get("against")
+                if a and a.get("comparable") and m["unit"] == "%":
+                    self.assertEqual(a["measure"], "percentage points")
+
+    def test_cards_do_not_colour_a_benchmark_as_good_or_bad(self):
+        from pathlib import Path
+        html = (Path(__file__).resolve().parent.parent / "static" / "metrics.html"
+                ).read_text(encoding="utf-8", errors="ignore")
+        chips = html[html.index("function chips("):html.index("function cardHtml(")]
+        for judged in ("chip-up", "chip-dn"):
+            self.assertNotIn(judged, chips,
+                             "benchmark/trend chips must stay neutral: above is "
+                             "not automatically worse")
+
+    def test_a_single_point_never_becomes_a_trend_line(self):
+        from pathlib import Path
+        html = (Path(__file__).resolve().parent.parent / "static" / "metrics.html"
+                ).read_text(encoding="utf-8", errors="ignore")
+        self.assertIn("pts.length < 2", html)
+
+
+if __name__ == "__main__":
+    unittest.main()
