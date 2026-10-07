@@ -430,12 +430,14 @@ class TestServingPerformance(unittest.TestCase):
     def test_markers_payload_carries_only_drawable_fields(self):
         """sector/suburb/street/region were shipped 31,000 times, never read."""
         src = self._server_src()
-        block = src[src.index("def api_markers("):src.index("def api_patterns(")]
+        fn = src[src.index("def api_markers("):src.index("def api_patterns(")]
+        # the SELECT itself, not the docstring that explains what was removed
+        sql = fn[fn.index("SELECT"):fn.index("FROM businesses")]
         for wasteful in ("suburb", "street", "region", "sector"):
-            self.assertNotIn(wasteful, block,
+            self.assertNotIn(wasteful, sql,
                              f"{wasteful} is detail-view data, not map-draw data")
         for needed in ("lat", "lon", "digital_score", "ladder_stage", "opening_hours"):
-            self.assertIn(needed, block)
+            self.assertIn(needed, sql)
 
     def test_json_responses_can_gzip(self):
         self.assertIn("gzip", self._server_src())
