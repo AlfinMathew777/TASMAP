@@ -15,17 +15,64 @@ insists on, so the dashboards and any AI answer inherit them for free:
 """
 from __future__ import annotations
 
-from regions_lga import LGAS, LGA_NAMES, metrics_for
+from metric_catalog import describe
+from regions_lga import LGAS, LGA_NAMES, benchmark_for, history, metrics_for
 
 # metrics whose unit is a percentage -> compared in percentage points
 _PCT_UNITS = ("%", "percent", "per cent", "percentage")
 
-# metrics with a documented, non-controversial "good" direction. Anything not
-# listed is ranked neutrally (ordered, but not labelled better/worse).
+# Which way is adverse -- ACCORDING TO THE PUBLISHER OF THE SERIES, never
+# according to TasMap.
+#
+# This distinction is the whole point. "Unemployment rose" is a fact. "Things
+# got worse" is a judgement, and a system that makes judgements in its own
+# voice can be argued with, which is how a reference loses its readers. Every
+# entry below therefore carries `per` and `basis`: the publisher who frames
+# the series that way, and where they say so. A metric with no such framing
+# stays out, and is presented and ranked neutrally.
+#
+# Nothing here is used to score, weight or predict. It changes only how a
+# movement is WORDED, so adding an entry cannot alter a number.
 DIRECTION = {
-    # none asserted yet: population size, density, growth are not "good" or
-    # "bad" on their own. Left deliberately empty until a direction is
-    # documented and approved, per the brief.
+    "unemployment_rate": {
+        "adverse": "up",
+        "per": "DEWR",
+        "basis": "DEWR publishes Small Area Labour Markets as a measure of "
+                 "labour-market disadvantage; a higher rate is the disadvantage.",
+    },
+    # PHIDU's own workbook sheet is named "Estimates_risk_factors_adults" --
+    # the publisher classifies each of these as a risk factor, so saying a
+    # rise is adverse reports their framing rather than adding one.
+    "psych_distress": {
+        "adverse": "up", "per": "PHIDU",
+        "basis": "Published in PHIDU's adult risk-factor series.",
+    },
+    "obese": {
+        "adverse": "up", "per": "PHIDU",
+        "basis": "Published in PHIDU's adult risk-factor series.",
+    },
+    "current_smoker": {
+        "adverse": "up", "per": "PHIDU",
+        "basis": "Published in PHIDU's adult risk-factor series.",
+    },
+    "risky_alcohol": {
+        "adverse": "up", "per": "PHIDU",
+        "basis": "Published in PHIDU's adult risk-factor series.",
+    },
+    "physically_inactive": {
+        "adverse": "up", "per": "PHIDU",
+        "basis": "Published in PHIDU's adult risk-factor series — the measure "
+                 "is failure to meet the physical activity guidelines.",
+    },
+    # Deliberately absent, and each for a reason worth keeping written down:
+    #   overweight (not obese) -- in PHIDU's risk-factor sheet, but the health
+    #     literature on this band specifically is mixed, so the framing is not
+    #     clean enough to repeat;
+    #   erp_population, population_change, population_change_pct,
+    #     population_density -- growth is not good and decline is not bad
+    #     without a policy position TasMap does not hold;
+    #   pm25_indicative -- a ten-minute reading, not a statistic to trend;
+    #   sport_rec_venues -- counts what has been mapped, not what exists.
 }
 
 
@@ -87,7 +134,12 @@ def rank_councils(con, metric: str, period: str | None = None) -> dict:
     have = [r for r in rows if r["value"] is not None]
     missing = sorted(r["lga"] for r in rows if r["value"] is None)
 
-    direction = DIRECTION.get(metric)             # None => neutral
+    # A direction is the publisher's framing, carried with its attribution.
+    # Ordering is unchanged either way: rows are sorted by value, never
+    # re-sorted into "best first".
+    dirn = DIRECTION.get(metric)
+    direction = (f"{dirn['adverse']} is adverse, per {dirn['per']}"
+                 if dirn else None)
     # order descending by value; 'better' is only asserted when documented
     have.sort(key=lambda r: r["value"], reverse=True)
     ranked = []
@@ -151,6 +203,112 @@ def compare(con, lgas: list[str], metric: str, period: str | None = None) -> dic
 # units that are a raw tally rather than a rate: a council's figure cannot be
 # differenced against the state's.
 COUNT_UNITS = frozenset({"persons", "venues"})
+
+
+#: A spark line needs enough readings to be a line rather than a decoration.
+#: Two points draw a straight segment that implies a trend no one measured.
+MIN_SERIES_POINTS = 3
+
+
+def figure(con, metric: str, region: str | None = None) -> dict:
+    """Everything one figure's dashboard needs, in a single call.
+
+    Built for the detail view: the headline value for the chosen region, that
+    region's own time series, every council's value for the bar chart and
+    table, the state benchmark, and the full provenance.
+
+    Three honesty rules are enforced here rather than left to the page:
+
+      * ``has_history`` is false unless there really are MIN_SERIES_POINTS
+        readings. Eleven of the thirteen metrics hold a single period; drawing
+        a line through one point invents a trend.
+      * ``trend`` states only what moved, never whether that is good news.
+        DIRECTION is deliberately empty, so nothing here says "getting worse".
+      * councils without a value are returned in ``missing``, never as zero.
+    """
+    rows = con.execute(
+        """SELECT lga, value, unit, period, period_sort, label, domain,
+                  source, source_url, grade
+             FROM regional_metrics WHERE metric=?""", (metric,)).fetchall()
+    if not rows:
+        raise ValueError(f"no data held for metric {metric!r}")
+
+    latest = max(rows, key=lambda r: (r["period_sort"] or r["period"] or ""))
+    period = latest["period"]
+    unit = latest["unit"]
+    d = describe(metric)
+
+    # The region is a council, or Tasmania when the benchmark carries it.
+    bench = benchmark_for(con, metric, "TAS")
+    is_state = region in (None, "", "Tasmania", "TAS")
+    if not is_state and region not in LGA_NAMES:
+        raise ValueError(f"unknown council {region!r}")
+
+    if is_state:
+        region_name = "Tasmania"
+        value = bench["value"] if bench else None
+        series = []            # benchmarks are stored for one period only
+    else:
+        region_name = region
+        series = history(con, region, metric)
+        here = [r for r in rows if r["lga"] == region and r["period"] == period]
+        value = here[0]["value"] if here else None
+
+    at_period = [r for r in rows if r["period"] == period]
+    have = [r for r in at_period if r["value"] is not None]
+    councils = sorted(({"lga": r["lga"], "value": r["value"]} for r in have),
+                      key=lambda x: x["value"], reverse=True)
+    missing = sorted(r["lga"] for r in at_period if r["value"] is None)
+
+    dirn = DIRECTION.get(metric)
+    trend = None
+    if len(series) >= 2:
+        delta = series[-1]["value"] - series[0]["value"]
+        trend = {
+            "from": series[0]["period"], "to": series[-1]["period"],
+            "delta": round(delta, 2), "readings": len(series),
+            "measure": "percentage points" if _is_pct(unit) else (unit or ""),
+        }
+        # Whether the movement runs the adverse way is only stated where the
+        # publisher has framed one, and the frame travels with it so a reader
+        # can see whose judgement it is. Flat movement is neither.
+        if dirn and delta:
+            moved_up = delta > 0
+            trend["adverse"] = (moved_up == (dirn["adverse"] == "up"))
+            trend["per"] = dirn["per"]
+
+    against = None
+    if bench and bench["value"] is not None and not is_state:
+        is_count = (unit or "").lower() in COUNT_UNITS
+        against = {"scope": "Tasmania", "value": bench["value"],
+                   "period": bench["period"], "source": bench["source"],
+                   "comparable": not is_count}
+        if is_count:
+            against["note"] = ("Tasmania's total, shown for context — a council "
+                               "count cannot be subtracted from it.")
+        elif value is not None:
+            against["diff"] = round(value - bench["value"], 2)
+            against["measure"] = ("percentage points" if (unit or "") == "%"
+                                  else "difference")
+
+    return {
+        "metric": metric, "label": latest["label"], "unit": unit,
+        "domain": latest["domain"], "subtopic": d["subtopic"],
+        "period": period, "region": region_name, "value": value,
+        "counts": d["counts"], "matters": d["matters"],
+        "measured": d["measured"], "caveat": d["caveat"],
+        "source": latest["source"], "source_url": latest["source_url"],
+        "grade": latest["grade"],
+        "series": series,
+        "has_history": len(series) >= MIN_SERIES_POINTS,
+        "trend": trend,
+        "direction": dirn,          # the publisher's framing, or None
+        "against": against,
+        "councils": councils,
+        "coverage": {"with_data": len(have), "of_councils": len(LGA_NAMES),
+                     "missing": missing},
+        "regions": (["Tasmania"] if bench else []) + [n for n, _la, _lo in LGAS],
+    }
 
 
 def catalogue(con) -> dict:

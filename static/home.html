@@ -6,6 +6,7 @@
 <title>TasMap — the brain for Tasmania's economy</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/shell.css">
 <style>
   body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif;
          margin: 0; }
@@ -89,21 +90,14 @@
   .foot b { color: var(--ink-dim); font-weight: 600; }
 </style>
 </head>
-<body>
+<body data-page="home">
 
-<nav class="nav">
-  <a class="logo" href="/home.html">TAS<span>MAP</span></a>
-  <div class="navlinks">
-    <a href="/">Map</a>
-    <a href="/regions.html">Councils</a>
-    <a href="/compare.html">Compare</a>
-    <a href="/methodology.html">Methodology</a>
-  </div>
-  <div class="navright">
-    <a class="btn btn-ghost" href="/regions.html">Explore the data</a>
-    <a class="btn btn-primary" href="/">Open the map</a>
-  </div>
-</nav>
+<!-- The header itself comes from shell.js, shared with every other page.
+     Only this page's own calls to action are declared here. -->
+<template id="shell-actions">
+  <a class="btn btn-ghost" href="/metrics.html">Explore the data</a>
+  <a class="btn btn-primary" href="/">Open the map</a>
+</template>
 
 <section class="hero">
   <div>
@@ -199,5 +193,6 @@ async function api(p) {
   }
 })();
 </script>
+<script src="/shell.js"></script>
 </body>
 </html>

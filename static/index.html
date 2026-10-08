@@ -9,8 +9,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="figure.css">
+<script src="figure.js"></script>
 </head>
-<body class="app">
+<!-- palette-only: the map has its own purpose-built toolbar, but the ⌘K
+     palette is shared with every other page. -->
+<body class="app" data-page="map" data-shell="palette-only">
 <header id="topbar">
   <div class="brand">
     <a class="brand-mark" href="home.html" title="TasMap home">TAS<span>MAP</span></a>
@@ -120,6 +125,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js"></script>
+<script src="shell.js"></script>
 
 <script>
 /* grouped-nav open/close: click to toggle (works on touch), close on outside

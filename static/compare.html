@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TasMap — Compare councils</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/shell.css">
 <style>
   body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif;
          margin: 0; padding: 0; }
@@ -49,9 +50,8 @@
   .srcline a { color: var(--sea); }
 </style>
 </head>
-<body>
+<body data-page="compare">
 <div class="wrap">
-  <a class="back" href="/home.html">TasMap home</a> &nbsp;·&nbsp; <a class="back" href="/metrics.html">data by topic</a> &nbsp;·&nbsp; <a class="back" href="/">← back to the map</a>
   <h1>Compare councils</h1>
   <p class="sub">Pick councils and a metric. Only councils that report the metric for the
      same period are charted — the rest are listed as unavailable rather than drawn as zero,
@@ -156,5 +156,6 @@ async function init() {
 }
 init().catch(e => { E('out').innerHTML = `<div class="warn">Error: ${e.message}</div>`; });
 </script>
+<script src="/shell.js"></script>
 </body>
 </html>

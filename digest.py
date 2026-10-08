@@ -38,14 +38,16 @@ def _rows(items) -> str:
 
 
 def build(con) -> str:
-    date_expr = ("date(substr(status_from,1,4)||'-'||substr(status_from,5,2)"
-                 "||'-'||substr(status_from,7,2))")
+    # status_from is YYYYMMDD text, which sorts chronologically already, so
+    # comparing the raw column against a YYYYMMDD bound asks the same question
+    # as parsing both into dates -- and lets the index on it be used instead of
+    # rebuilding a date for all 322,000 rows.
     startups = con.execute(
-        f"""SELECT COALESCE((SELECT n.name FROM abr_names n WHERE n.abn=e.abn
+        """SELECT COALESCE((SELECT n.name FROM abr_names n WHERE n.abn=e.abn
                             ORDER BY n.rowid LIMIT 1), e.name) AS name, e.postcode
             FROM abr_entities e
             WHERE e.status='ACT' AND e.gst_status='ACT'
-              AND {date_expr} >= date('now','-7 days')
+              AND e.status_from >= strftime('%Y%m%d', 'now', '-7 days')
             ORDER BY e.status_from DESC LIMIT 12""").fetchall()
     graded = con.execute(
         """SELECT subject, outcome FROM oracle_predictions

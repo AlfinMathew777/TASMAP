@@ -349,8 +349,14 @@ class TestPageScrolling(unittest.TestCase):
         self.assertNotIn("overflow: hidden", bare.group(1))
 
     def test_only_the_map_opts_into_the_app_shell(self):
-        self.assertIn('<body class="app">', self._static("index.html"))
-        for page in ("home.html", "regions.html", "compare.html"):
+        # Matched as an attribute, not as an exact tag: the body carries other
+        # attributes now (data-page, data-shell) and this check is about the
+        # class alone.
+        import re
+        body = re.search(r"<body\b[^>]*>", self._static("index.html"))
+        self.assertIsNotNone(body, "index.html has no <body> tag")
+        self.assertRegex(body.group(0), r'class="[^"]*\bapp\b[^"]*"')
+        for page in ("home.html", "regions.html", "compare.html", "metrics.html"):
             self.assertNotIn('class="app"', self._static(page),
                              f"{page} must scroll, so it must not be an app shell")
 

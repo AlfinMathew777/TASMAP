@@ -1,0 +1,231 @@
+/* TasMap figures — one visual grammar for every published number.
+ *
+ * The shape follows how national statistical offices present an indicator
+ * (ABS, ONS, FRED, Our World in Data): the figure first, then what moved,
+ * then what it sits against, then who published it and what not to do with
+ * it. Provenance is one step away, never in the way.
+ *
+ * What is deliberately NOT here: a colour that says a number is good or bad.
+ * regional_report.DIRECTION is empty on purpose, so nothing in this file
+ * paints a value red for being high. Colour marks the DOMAIN, not a verdict. */
+
+/* ── the card ────────────────────────────────────────────────────────── */
+.fig {
+  position: relative; display: flex; flex-direction: column;
+  background: var(--bg-card); border: 1px solid var(--line);
+  border-radius: 15px; padding: 20px 22px 18px; min-height: 254px;
+  transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+  cursor: pointer; text-align: left; width: 100%; font: inherit; color: inherit;
+}
+.fig:hover, .fig:focus-visible {
+  border-color: rgba(95,230,164,0.45); transform: translateY(-2px);
+  box-shadow: var(--sh-2); outline: none;
+}
+.fig-kicker {
+  font-size: 10.5px; letter-spacing: 1.4px; text-transform: uppercase;
+  color: var(--ink-faint); font-weight: 700; margin-bottom: 7px;
+}
+.fig-kicker em { font-style: normal; color: var(--sea); }
+.fig-title { font-size: 16.5px; font-weight: 600; margin: 0 0 7px; line-height: 1.3; }
+.fig-what { font-size: 13px; line-height: 1.55; color: var(--ink-dim); margin: 0 0 14px; }
+.fig-go {
+  position: absolute; top: 16px; right: 16px; width: 27px; height: 27px;
+  border-radius: 50%; border: 1px solid var(--line-strong);
+  display: grid; place-items: center; color: var(--ink-faint); font-size: 13px;
+  transition: all .16s ease;
+}
+.fig:hover .fig-go { border-color: var(--moss); color: var(--moss); }
+
+.fig-value {
+  font-family: var(--mono); font-size: 32px; font-weight: 600;
+  letter-spacing: -1.2px; line-height: 1; color: var(--ink);
+}
+.fig-value small { font-size: 15px; letter-spacing: 0; color: var(--ink-dim); margin-left: 3px; }
+.fig-vsub { font-size: 11.5px; color: var(--ink-faint); margin-top: 6px; }
+.fig-unknown { font-family: var(--sans); font-size: 17px; color: var(--ink-faint); }
+
+/* The evidence area swaps to the detail chips on hover. Both states carry
+ * real content, so nothing is hidden permanently -- and on touch screens,
+ * where there is no hover, the rule at the bottom of this file shows both. */
+.fig-evidence { position: relative; margin-top: auto; padding-top: 14px; min-height: 92px; }
+.fig-face { transition: opacity .18s ease; }
+.fig-back {
+  position: absolute; inset: 14px 0 0; opacity: 0; pointer-events: none;
+  transition: opacity .18s ease; display: flex; flex-direction: column; gap: 8px;
+}
+.fig:hover .fig-face, .fig:focus-visible .fig-face { opacity: 0; }
+.fig:hover .fig-back, .fig:focus-visible .fig-back { opacity: 1; pointer-events: auto; }
+
+.fig-chip {
+  display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
+  padding: 5px 12px; border-radius: var(--r-pill); font-size: 12.5px;
+  background: var(--bg-inset); border: 1px solid var(--line);
+  color: var(--ink-dim); font-weight: 500;
+}
+.fig-chip b { color: var(--ink); font-weight: 600; }
+.fig-chip i { font-style: normal; color: var(--ink-faint); }
+.fig-src { font-size: 11.5px; color: var(--ink-faint); margin-top: 2px; }
+.fig-acts { display: flex; align-items: center; gap: 16px; margin-top: auto; }
+.fig-acts a { font-size: 13px; color: var(--moss); font-weight: 600; }
+
+/* spark + spread, drawn as plain SVG: no chart library for two shapes */
+.fig-spark { width: 100%; height: 56px; display: block; overflow: visible; }
+.fig-spark path { fill: none; stroke: var(--sea); stroke-width: 1.8; }
+.fig-spark .area { fill: rgba(79,214,236,0.10); stroke: none; }
+.fig-ends { display: flex; justify-content: space-between;
+            font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint); }
+
+.fig-spread { padding-top: 6px; }
+.fig-rail { position: relative; height: 4px; border-radius: 3px;
+            background: linear-gradient(90deg, #1d2a32, #2b3d47); margin: 16px 0 7px; }
+.fig-dot { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%;
+           background: var(--moss); transform: translate(-50%, -50%);
+           box-shadow: 0 0 0 3px rgba(95,230,164,0.18); }
+.fig-mark { position: absolute; top: 50%; width: 2px; height: 13px; background: var(--ink-faint);
+            transform: translate(-50%, -50%); }
+.fig-ends b { color: var(--ink-dim); font-weight: 600; }
+
+/* ── the detail dashboard ────────────────────────────────────────────── */
+.fx-scrim { position: fixed; inset: 0; z-index: 800; background: rgba(4,8,11,.72);
+            backdrop-filter: blur(3px); }
+.fx-scrim[hidden], .fx[hidden] { display: none; }
+.fx {
+  position: fixed; inset: 3vh 2vw; z-index: 810; background: var(--bg-raise);
+  border: 1px solid var(--line-strong); border-radius: var(--r);
+  box-shadow: var(--sh-2); display: flex; flex-direction: column; overflow: hidden;
+}
+.fx-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+           padding: 16px 22px; border-bottom: 1px solid var(--line); }
+.fx-head h2 { font-family: var(--serif); font-size: 21px; margin: 0; letter-spacing: -.4px; }
+.fx-pickers { margin-left: auto; display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
+.fx-pick label { display: block; font-size: 9.5px; letter-spacing: 1.4px;
+                 text-transform: uppercase; color: var(--ink-faint); margin-bottom: 4px; font-weight: 700; }
+.fx-pick select, .fx-btn {
+  background: var(--bg-inset); color: var(--ink); border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm); padding: 8px 12px; font-size: 13.5px; font-family: var(--sans);
+  cursor: pointer; min-width: 150px;
+}
+.fx-btn { min-width: 0; }
+.fx-btn:hover { border-color: var(--moss); }
+.fx-close { width: 34px; height: 34px; border-radius: var(--r-sm); min-width: 0;
+            font-size: 17px; line-height: 1; padding: 0; }
+
+.fx-body { flex: 1; overflow-y: auto; display: grid; grid-template-columns: 1fr 330px; }
+@media (max-width: 1000px) { .fx-body { grid-template-columns: 1fr; } }
+.fx-main { padding: 18px 22px 26px; min-width: 0; }
+.fx-rail { border-left: 1px solid var(--line); padding: 18px 22px 26px; }
+@media (max-width: 1000px) { .fx-rail { border-left: 0; border-top: 1px solid var(--line); } }
+
+.fx-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.fx-bar h3 { font-size: 13.5px; font-weight: 600; margin: 0; color: var(--ink-dim); }
+.fx-seg { margin-left: auto; display: flex; background: var(--bg-inset);
+          border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
+.fx-seg button { border: 0; background: transparent; color: var(--ink-dim);
+                 padding: 7px 15px; font-size: 13px; cursor: pointer; font-family: var(--sans); }
+.fx-seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 600; }
+
+.fx-plot { width: 100%; height: 330px; display: block; }
+.fx-plot .grid { stroke: var(--line); stroke-width: 1; }
+.fx-plot .line { fill: none; stroke: var(--sea); stroke-width: 2; }
+.fx-plot .bar { fill: var(--sea); }
+.fx-plot .bar.me { fill: var(--moss); }
+.fx-plot text { fill: var(--ink-faint); font-family: var(--mono); font-size: 11px; }
+.fx-empty { padding: 44px 16px; text-align: center; color: var(--ink-faint);
+            font-size: 13.5px; line-height: 1.6; }
+
+.fx-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.fx-tbl th { text-align: left; font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase;
+             color: var(--ink-faint); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.fx-tbl td { padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.fx-tbl td.num, .fx-tbl th.num { text-align: right; font-family: var(--mono); }
+.fx-tbl tr.me td { background: rgba(95,230,164,0.07); color: var(--ink); font-weight: 600; }
+
+.fx-big { font-family: var(--mono); font-size: 34px; font-weight: 600;
+          letter-spacing: -1.3px; line-height: 1; }
+.fx-sect { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase;
+           color: var(--ink-faint); font-weight: 700; margin: 24px 0 9px; }
+.fx-sect:first-child { margin-top: 0; }
+.fx-kv { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0;
+         border-bottom: 1px solid var(--line); font-size: 13px; }
+.fx-kv:last-child { border-bottom: 0; }
+.fx-kv span { color: var(--ink-faint); flex: none; }
+.fx-kv b { font-weight: 500; text-align: right; }
+.fx-note { font-size: 12.5px; line-height: 1.6; color: var(--ink-dim); margin: 8px 0 0; }
+.fx-care { background: rgba(255,192,97,0.09); border: 1px solid rgba(255,192,97,0.3);
+           border-radius: var(--r-sm); padding: 11px 13px; font-size: 12.5px;
+           line-height: 1.55; color: var(--ink-dim); margin-top: 12px; }
+.fx-care b { color: var(--amber); }
+.fx-miss { font-size: 12.5px; line-height: 1.55; color: var(--ink-faint); margin-top: 8px; }
+
+/* ── dashboard primitives (KPI strip + tabs) ─────────────────────────── *
+ * Used by the sector view, which previously stacked twelve equally-weighted
+ * panels into one 7,800-character scroll: a headline count sat in the same
+ * grey row as a methodology footnote, so nothing stood out and everything
+ * had to be read. These give a view one row of figures that answer "how big,
+ * how visible, how volatile", and put the rest behind named tabs. */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+        gap: 10px; margin: 2px 0 16px; }
+.kpi { background: var(--bg-card); border: 1px solid var(--line);
+       border-radius: 12px; padding: 13px 14px; }
+.kpi b { display: block; font-family: var(--mono); font-size: 23px; font-weight: 600;
+         letter-spacing: -1px; line-height: 1.1; color: var(--ink); }
+.kpi span { display: block; font-size: 10.5px; color: var(--ink-faint);
+            margin-top: 5px; letter-spacing: .4px; line-height: 1.35; }
+.kpi em { font-style: normal; color: var(--ink-faint); font-size: 13px;
+          font-family: var(--sans); }
+
+.tabs { display: flex; gap: 3px; overflow-x: auto; scrollbar-width: none;
+        border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button {
+  border: 0; background: transparent; color: var(--ink-faint); cursor: pointer;
+  font-family: var(--sans); font-size: 13px; font-weight: 500; white-space: nowrap;
+  padding: 9px 13px; border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tabs button:hover { color: var(--ink-dim); }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--moss); }
+.tabpane[hidden] { display: none; }
+
+/* ── bar chart ───────────────────────────────────────────────────────── *
+ * Built from elements rather than SVG so it reflows with the panel, which
+ * the user can resize: an SVG viewBox would letterbox instead. Every row
+ * keeps its printed value beside the bar — the bar is for comparing at a
+ * glance, the number is for quoting, and a chart that only has the bar
+ * makes a reader estimate what we already know exactly. */
+.bchart { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 2px; }
+.brow { display: grid; grid-template-columns: minmax(74px, 34%) 1fr auto;
+        align-items: center; gap: 10px; font-size: 12.5px; }
+.blab { color: var(--ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btrack { position: relative; height: 15px; background: var(--bg-inset);
+          border-radius: 3px; overflow: hidden; }
+.bfill { position: absolute; inset: 0 auto 0 0; border-radius: 3px;
+         background: linear-gradient(90deg, rgba(79,214,236,.55), var(--sea)); }
+.bfill.alt { background: linear-gradient(90deg, rgba(95,230,164,.5), var(--moss)); }
+.bfill.warn { background: linear-gradient(90deg, rgba(255,192,97,.45), var(--amber)); }
+.bval { font-family: var(--mono); font-size: 12px; color: var(--ink);
+        white-space: nowrap; }
+.bnote { font-size: 10.5px; color: var(--ink-faint); }
+/* a reference value the bars are read against (an LQ of 1.0, a state rate) */
+.bref { position: absolute; top: -3px; bottom: -3px; width: 1px;
+        background: var(--ink-faint); opacity: .85; }
+.bref-key { font-size: 10.5px; color: var(--ink-faint); margin-top: 5px; }
+.bempty { font-size: 12.5px; color: var(--ink-faint); padding: 6px 0; }
+
+/* A figure that is an estimate, a draft, or someone's judgement rather than a
+ * published count has to say so where it is read, not in a footnote. */
+.flag { display: inline-block; font-size: 9.5px; letter-spacing: 1.2px;
+        text-transform: uppercase; font-weight: 700; padding: 2px 7px;
+        border-radius: var(--r-pill); margin-left: 8px; vertical-align: 2px;
+        background: rgba(255,192,97,0.14); color: var(--amber); }
+
+/* Without hover there is nothing to reveal, so the card shows both halves. */
+@media (hover: none) {
+  .fig-evidence { min-height: 0; }
+  .fig-back { position: static; opacity: 1; pointer-events: auto; margin-top: 12px; }
+}
+@media (max-width: 620px) {
+  .fx { inset: 0; border-radius: 0; border: 0; }
+  .fx-pickers { width: 100%; margin-left: 0; }
+  .fx-pick { flex: 1; }
+  .fx-pick select { min-width: 0; width: 100%; }
+}

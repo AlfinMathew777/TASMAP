@@ -529,11 +529,13 @@ def api_startups(con, params):
     """Newly registered, actively trading businesses — the startup radar."""
     months = min(60, max(1, int((params.get("months") or ["18"])[0])))
     cutoff = f"-{months} months"
+    # status_from is stored as YYYYMMDD text, so a plain string comparison is
+    # already chronological -- and unlike the date(substr(...)) form it was
+    # written with, an index can serve it. That expression had to be computed
+    # for all 322,000 rows on every one of the queries below.
     recent = """FROM abr_entities e
               WHERE e.status='ACT' AND e.status_from IS NOT NULL
-                AND date(substr(e.status_from,1,4) || '-' ||
-                         substr(e.status_from,5,2) || '-' ||
-                         substr(e.status_from,7,2)) >= date('now', ?)"""
+                AND e.status_from >= strftime('%Y%m%d', 'now', ?)"""
     total = con.execute(f"SELECT COUNT(*) {recent}", (cutoff,)).fetchone()[0]
     # the radar shows only businesses that are trading for real (GST-active)
     base = recent + " AND e.gst_status='ACT'"
@@ -542,10 +544,15 @@ def api_startups(con, params):
         f"""SELECT e.category, COUNT(*) AS n {base}
             AND e.category IS NOT NULL GROUP BY e.category
             ORDER BY n DESC LIMIT 10""", (cutoff,)).fetchall())
+    # Count first, then look up the ~110 postcodes' coordinates. Joining
+    # before the roll-up made the join run per entity row instead of per
+    # postcode: 2.0s, against 16ms for this.
     by_pc = rows_to_dicts(con.execute(
-        f"""SELECT e.postcode, COUNT(*) AS n, p.lat, p.lon, p.locality
-            {base.replace('FROM abr_entities e', 'FROM abr_entities e JOIN abr_postcodes p ON p.postcode = e.postcode')}
-            GROUP BY e.postcode ORDER BY n DESC""", (cutoff,)).fetchall())
+        f"""SELECT g.postcode, g.n, p.lat, p.lon, p.locality
+            FROM (SELECT e.postcode AS postcode, COUNT(*) AS n {base}
+                  GROUP BY e.postcode) g
+            JOIN abr_postcodes p ON p.postcode = g.postcode
+            ORDER BY g.n DESC""", (cutoff,)).fetchall())
     newest = rows_to_dicts(con.execute(
         f"""SELECT e.abn, e.postcode, e.category, e.entity_type, e.status_from,
                    e.gst_status,
@@ -810,6 +817,22 @@ def api_region_catalogue(con, params):
         return regional_report.catalogue(con)
     return cached("lga_catalogue", con, build)
 
+def api_region_figure(con, params):
+    """One figure's whole dashboard in a single call.
+
+    ?metric=obese&region=Hobart — the headline value, that region's series,
+    every council's value, the state benchmark and the full provenance. One
+    call rather than four, because the detail view needs all of it at once
+    and a dashboard that arrives in pieces reads as a slow dashboard.
+    """
+    import regional_report
+    metric = (params.get("metric") or [""])[0].strip()
+    if not metric:
+        raise ValueError("metric is required")
+    region = (params.get("region") or [""])[0].strip() or None
+    return regional_report.figure(con, metric, region)
+
+
 def api_region_compare(con, params):
     """Compare councils on one metric. ?lgas=Hobart,Burnie&metric=obese&period=2022"""
     import regional_report
@@ -996,6 +1019,7 @@ ROUTES = {
     "/api/lga/rank": api_region_rank,
     "/api/lga/compare": api_region_compare,
     "/api/lga/catalogue": api_region_catalogue,
+    "/api/lga/figure": api_region_figure,
     "/api/lga/metrics": api_region_metric_list,
     "/api/lga/profile": api_region_profile,
     "/api/data_health": api_data_health,
@@ -1372,14 +1396,25 @@ def _make_server():
         return ThreadingHTTPServer((HOST, PORT), Handler)
 
 
-# Views worth having ready before anyone clicks. Each is (path, query).
+# Views worth having ready before anyone clicks. Each is (path, query), and the
+# query must be EXACTLY the one the client sends: the cache key is
+# path + "?" + query, so warming ("/api/startups", "") built an entry under
+# "/api/startups?" that the page's "/api/startups?months=18" never hit -- it
+# paid the full 4.1s rebuild while a warm copy sat unused under a sibling key.
+# tests/test_prewarm_coverage.py keeps this list honest against the client.
 PREWARM = [
     ("/api/island", ""), ("/api/markers", ""), ("/api/patterns", ""),
-    ("/api/lga", ""), ("/api/lga/catalogue", ""), ("/api/ecosystem", ""),
-    ("/api/startups", ""), ("/api/council", ""), ("/api/ladder", ""),
-    ("/api/accuracy", ""), ("/api/segments", ""), ("/api/premium_index", ""),
-    ("/api/churn", ""), ("/api/tax_map", ""), ("/api/federal", ""),
+    ("/api/lga", ""), ("/api/lga/catalogue", ""), ("/api/lga/metrics", ""),
+    ("/api/ecosystem", ""), ("/api/ecosystem_answers", ""),
+    ("/api/ecosystem_coverage", ""), ("/api/startups", "months=18"),
+    ("/api/council", ""), ("/api/ladder", ""), ("/api/accuracy", ""),
+    ("/api/segments", ""), ("/api/premium_index", ""), ("/api/churn", ""),
+    ("/api/tax_map", ""), ("/api/federal", ""), ("/api/federal_analysis", ""),
     ("/api/demand_rings", ""), ("/api/data_health", ""), ("/api/oracle", ""),
+    ("/api/abr_layer", ""), ("/api/facts", ""), ("/api/operators_geo", ""),
+    ("/api/people_flow", ""), ("/api/pipeline", ""), ("/api/population", ""),
+    ("/api/sector_list", ""), ("/api/state_pulse", ""),
+    ("/api/supply_pipeline", ""), ("/api/web_decay", ""),
 ]
 
 

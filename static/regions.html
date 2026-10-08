@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TasMap — Regional data (councils)</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/shell.css">
 <style>
   body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif;
          margin: 0; padding: 0; }
@@ -40,10 +41,8 @@
   .back { font-size: 13px; }
 </style>
 </head>
-<body>
+<body data-page="councils">
 <div class="wrap">
-  <a class="back" href="/home.html">TasMap home</a> &nbsp;·&nbsp; <a class="back" href="/metrics.html">data by topic</a> &nbsp;·&nbsp; <a class="back" href="/">← back to the map</a>
-  &nbsp;·&nbsp; <a class="back" href="compare.html">compare councils →</a>
   <h1>Regional data — Tasmania's 29 councils</h1>
   <p class="sub">Council-level public statistics, each figure from its original publisher with its period and source.
      Missing values are shown as such, never as zero.</p>
@@ -117,10 +116,27 @@ async function init() {
   const refresh = () => { loadProfile(sel.value); loadRank(msel.value, sel.value); };
   sel.addEventListener('change', refresh);
   msel.addEventListener('change', () => loadRank(msel.value, sel.value));
-  sel.value = 'Hobart';
+
+  // ?council= and ?metric= make a specific council linkable -- from the
+  // command palette, a bookmark, or a message to someone else. An unknown
+  // value is ignored rather than left showing an empty page.
+  const q = new URLSearchParams(location.search);
+  const wanted = q.get('council');
+  sel.value = roster.lgas.includes(wanted) ? wanted : 'Hobart';
+  const wantedMetric = q.get('metric');
+  if (metrics.some(m => m.metric === wantedMetric)) msel.value = wantedMetric;
+
+  // Keep the URL in step with what is on screen, so the address bar is
+  // always a link to the current view.
+  const syncUrl = () => history.replaceState(null, '',
+    `?council=${encodeURIComponent(sel.value)}&metric=${encodeURIComponent(msel.value)}`);
+  sel.addEventListener('change', syncUrl);
+  msel.addEventListener('change', syncUrl);
+  syncUrl();
   refresh();
 }
 init().catch(e => { E('profile').textContent = 'Error: ' + e.message; });
 </script>
+<script src="/shell.js"></script>
 </body>
 </html>

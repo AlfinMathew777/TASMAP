@@ -489,17 +489,16 @@ async function showCategory(name) {
   // category, at postcode resolution
   const reg = data.registered || { total: 0, postcodes: [], sample: [] };
   if (reg.postcodes.length) {
-    const maxN = Math.max(...reg.postcodes.map((p) => p.n));
-    reg.postcodes.forEach((pc) => {
-      const bubble = L.circleMarker([pc.lat, pc.lon], {
-        radius: 7 + 22 * Math.sqrt(pc.n / maxN),
-        color: "#9b5de5", fillColor: "#9b5de5", fillOpacity: 0.22,
-        weight: 1.5, dashArray: "4 3",
-      });
-      bubble.bindTooltip(`${pc.postcode} ${pc.locality} — ${pc.n} registered ${name}${pc.n > 1 ? "s" : ""}, not yet mapped`);
-      bubble.on("click", () => showAbrPostcode(pc.postcode));
-      markerLayer.addLayer(bubble);
-    });
+    markerLayer.addLayer(bubbleGroup(reg.postcodes, {
+      latlng: (pc) => [pc.lat, pc.lon],
+      size: (pc) => pc.n,
+      span: 22,
+      style: { color: "#9b5de5", fillColor: "#9b5de5", fillOpacity: 0.22,
+               weight: 1.5, dashArray: "4 3" },
+      tip: (pc) => `${pc.postcode} ${pc.locality} — ${pc.n} registered ` +
+                   `${name}${pc.n > 1 ? "s" : ""}, not yet mapped`,
+      click: (pc) => showAbrPostcode(pc.postcode),
+    }));
   }
   $("breadcrumb").innerHTML =
     `<a onclick="goIsland()">ISLAND</a><span class="sep">›</span>` +
@@ -546,18 +545,15 @@ async function toggleAbrLayer() {
   }
   if (!abrLayer) {
     const data = await api("/api/abr_layer");
-    abrLayer = L.layerGroup();
-    const maxN = Math.max(1, ...data.postcodes.map((p) => p.unmapped_count));
-    data.postcodes.forEach((p) => {
-      const r = 8 + 34 * Math.sqrt(p.unmapped_count / maxN);
-      const bubble = L.circleMarker([p.lat, p.lon], {
-        radius: r, color: "#9b5de5", fillColor: "#9b5de5",
-        fillOpacity: 0.25, weight: 1.5, dashArray: "4 3",
-      });
-      bubble.bindTooltip(
-        `${p.postcode} ${p.locality} — ${p.unmapped_count.toLocaleString()} registered, not yet mapped`);
-      bubble.on("click", () => showAbrPostcode(p.postcode));
-      abrLayer.addLayer(bubble);
+    abrLayer = bubbleGroup(data.postcodes, {
+      latlng: (p) => [p.lat, p.lon],
+      size: (p) => p.unmapped_count,
+      base: 8, span: 34,
+      style: { color: "#9b5de5", fillColor: "#9b5de5", fillOpacity: 0.25,
+               weight: 1.5, dashArray: "4 3" },
+      tip: (p) => `${p.postcode} ${p.locality} — ` +
+                  `${p.unmapped_count.toLocaleString()} registered, not yet mapped`,
+      click: (p) => showAbrPostcode(p.postcode),
     });
   }
   abrLayer.addTo(map);
@@ -641,6 +637,43 @@ function drawMarkers(markers) {
   });
   group.on("mouseout", () => { if (sharedTip) map.closeTooltip(sharedTip); });
   markerLayer.addLayer(group);
+}
+
+/* Proportional bubbles with ONE tooltip and ONE click handler for the set.
+ *
+ * Every bubble layer used to call bindTooltip() and on("click") per bubble,
+ * which creates a tooltip object and a listener for each one. At 110 postcode
+ * bubbles that is 220 objects built before the first frame, repeated on every
+ * view switch. Leaflet already reports which child layer an event came from,
+ * so the whole set needs one of each. `size` returns the value the area is
+ * proportional to; radius uses sqrt so area, not radius, tracks the count. */
+function bubbleGroup(items, { latlng, size, style, tip, click, base = 7, span = 26 }) {
+  const values = items.map(size);
+  const maxN = Math.max(1, ...values);
+  const group = L.featureGroup(items.map((item, i) => {
+    const bubble = L.circleMarker(latlng(item), {
+      radius: base + span * Math.sqrt(values[i] / maxN), ...style,
+    });
+    bubble.item = item;                  // read by the delegated handlers
+    return bubble;
+  }));
+  if (tip) {
+    group.on("mouseover", (e) => {
+      const item = e.layer && e.layer.item;
+      if (!item) return;
+      if (!sharedTip) sharedTip = L.tooltip({ sticky: true });
+      sharedTip.setContent(tip(item)).setLatLng(e.latlng);
+      map.openTooltip(sharedTip);
+    });
+    group.on("mouseout", () => { if (sharedTip) map.closeTooltip(sharedTip); });
+  }
+  if (click) {
+    group.on("click", (e) => {
+      const item = e.layer && e.layer.item;
+      if (item) click(item);
+    });
+  }
+  return group;
 }
 
 /* ---------- opening-hours: parse common OSM syntax, compute open-now ---- */
@@ -979,6 +1012,20 @@ async function submitClaim(id) {
   } catch (err) { $("act-msg").textContent = "Error: " + err.message; }
 }
 
+/* The header counters describe the whole island, not whichever view is open,
+ * so they must not depend on goIsland() having run -- opening the page
+ * straight at #view=startups left all four showing a dash. */
+async function loadHeaderStats() {
+  try {
+    const [island, patterns] = await Promise.all([
+      api("/api/island"), api("/api/patterns"),
+    ]);
+    updateStats(island, patterns);
+  } catch (err) {
+    // The counters are context, not the page. If they fail the map still works.
+  }
+}
+
 function updateStats(islandData, patterns) {
   const l = islandData.lenses;
   $("stat-total").textContent = l.geography.businesses_mapped;
@@ -1055,31 +1102,60 @@ async function showOracle() {
     : `<p class="dim">Tax data not loaded — run the oracle without --skip-tax.</p>`;
   const trendPreds = byKind("trend").slice(0, 5);
 
+  const sigChart = B(Object.entries(data.signal_counts || {})
+      .map(([k, v]) => ({ label: k, value: v })),
+    { limit: 6, empty: "No signals collected yet." });
+  const kindChart = B(["trend", "sector", "hidden", "spend_lead", "collapse"]
+      .map((k) => ({ label: k.replace("_", " "), value: byKind(k).length }))
+      .filter((r) => r.value),
+    { limit: 6, empty: "No predictions open." });
+
   $("panel-body").innerHTML = `
     <h2 class="scope">The Oracle</h2>
-    <div class="scope-sub">${data.signals.length}+ live signals watched · ${data.predictions.length} open predictions · every one gets checked in 30 days${data.last_run ? ` · last auto-run ${data.last_run}` : ""}</div>
-    ${decay ? `<div class="lens" style="border-color:var(--moss)">
-      <h3><span class="n">◉</span>Measured: Tasmania's dead-website rate</h3>
-      <div class="kv"><span>Business websites we fetched ourselves</span><b>${decay.observable.toLocaleString()}</b></div>
-      <div class="kv"><span>Found dead, parked or 404</span><b style="color:var(--red)">${decay.dead.toLocaleString()}</b></div>
-      <div class="kv"><span>Decay rate (95% CI)</span><b>${(100*decay.rate).toFixed(1)}% [${(100*decay.ci_low).toFixed(1)}–${(100*decay.ci_high).toFixed(1)}%]</b></div>
-      <div class="kv"><span>Implied statewide</span><b>${decay.implied_low.toLocaleString()}–${decay.implied_high.toLocaleString()} businesses</b></div>
-      <p class="dim" style="font-size:11.5px;margin-top:7px">First-hand measurement, not a model — ${decay.blocked_from_view} sites we were blocked from viewing are excluded rather than assumed dead. ${decay.caveat}</p>
-    </div>` : ""}
-    <div class="lens"><h3><span class="n">!</span>Discovery collapse — proven-dead sites in real demand</h3>
-      <p class="dim" style="font-size:11.5px;margin-bottom:7px">We fetched each of these ourselves and it did not load. Falsifiable: re-fetch at the check date.</p>
-      ${collapse.map(predCard).join("") || '<p class="dim">None — run <code>python -m operators.collect</code> to measure sites.</p>'}</div>
-    <div class="lens"><h3><span class="n">↗</span>Trend predictions — where the future is moving</h3>
-      ${trendPreds.length ? trendPreds.map(predCard).join("")
-        : '<p class="dim">Trends unlock as daily snapshots accumulate — the system records history every morning and predicts from real deltas, never from guesses. First trends appear after 2+ days.</p>'}</div>
-    <div class="lens"><h3><span class="n">⚡</span>Sector calls — where money is moving</h3>
-      ${sectorPreds.map(predCard).join("") || '<p class="dim">No sector calls yet.</p>'}</div>
-    <div class="lens"><h3><span class="n">◈</span>Hidden opportunities</h3>
-      ${hidden.map(predCard).join("") || '<p class="dim">None surfaced this cycle.</p>'}</div>
-    <div class="lens"><h3><span class="n">$</span>Warm leads — most likely to spend</h3>
-      ${leads.map(predCard).join("") || '<p class="dim">Run the oracle first.</p>'}</div>
-    <div class="lens"><h3><span class="n">₮</span>Highest tax payers anchored in Tasmania</h3>${taxRows}</div>
-    <div class="lens"><h3><span class="n">◉</span>Live signal feed</h3>${sigRows}</div>`;
+    <div class="scope-sub">Every prediction is written down with a check date and graded
+      when it arrives${data.last_run ? ` · last auto-run ${data.last_run}` : ""}.</div>
+    <div class="kpis">
+      ${kpi(data.predictions.length, "open predictions")}
+      ${kpi((data.signal_counts && data.signal_counts.news) || 0, "news signals watched")}
+      ${kpi((data.signal_counts && data.signal_counts.grants) || 0, "grant signals")}
+      ${kpi(decay ? (100 * decay.rate).toFixed(1) + "%" : null,
+            "websites measured dead", decay ? "" : "")}
+    </div>
+    ${tabify("ora", [
+      { name: "Measured", html: `${decay ? `
+        <div class="lens" style="border-color:var(--moss)">
+          <h3><span class="n">◉</span>Tasmania's dead-website rate</h3>
+          <div class="kv"><span>Business websites we fetched ourselves</span><b>${decay.observable.toLocaleString()}</b></div>
+          <div class="kv"><span>Found dead, parked or 404</span><b style="color:var(--red)">${decay.dead.toLocaleString()}</b></div>
+          <div class="kv"><span>Decay rate (95% CI)</span><b>${(100*decay.rate).toFixed(1)}% [${(100*decay.ci_low).toFixed(1)}–${(100*decay.ci_high).toFixed(1)}%]</b></div>
+          <div class="kv"><span>Implied statewide</span><b>${decay.implied_low.toLocaleString()}–${decay.implied_high.toLocaleString()} businesses</b></div>
+          <p class="dim" style="font-size:11.5px;margin-top:7px">First-hand measurement, not
+            a model — ${decay.blocked_from_view} sites we were blocked from viewing are
+            excluded rather than assumed dead. ${decay.caveat}</p></div>` : ""}
+        <div class="lens"><h3><span class="n">!</span>Discovery collapse — proven-dead sites in real demand</h3>
+          <p class="dim" style="font-size:11.5px;margin-bottom:7px">We fetched each of these
+            ourselves and it did not load. Falsifiable: re-fetch at the check date.</p>
+          ${collapse.map(predCard).join("") || '<p class="dim">None — run <code>python -m operators.collect</code> to measure sites.</p>'}</div>` },
+      { name: "Predictions", html: `
+        <div class="lens"><h3><span class="n">▦</span>What is open, by kind</h3>${kindChart}</div>
+        <div class="lens"><h3><span class="n">↗</span>Trends — where the future is moving</h3>
+          ${trendPreds.length ? trendPreds.map(predCard).join("")
+            : '<p class="dim">Trends unlock as daily snapshots accumulate — the system records history every morning and predicts from real deltas, never from guesses.</p>'}</div>
+        <div class="lens"><h3><span class="n">⚡</span>Sector calls</h3>
+          ${sectorPreds.map(predCard).join("") || '<p class="dim">No sector calls yet.</p>'}</div>
+        <div class="lens"><h3><span class="n">◈</span>Hidden opportunities</h3>
+          ${hidden.map(predCard).join("") || '<p class="dim">None surfaced this cycle.</p>'}</div>` },
+      { name: "Warm leads", html: `
+        <div class="lens"><h3><span class="n">$</span>Most likely to spend</h3>
+          ${leads.map(predCard).join("") || '<p class="dim">Run the oracle first.</p>'}</div>` },
+      { name: "Signals", html: `
+        <div class="lens"><h3><span class="n">▦</span>Signals collected, by source</h3>${sigChart}</div>
+        <div class="lens"><h3><span class="n">◉</span>Live signal feed</h3>${sigRows}</div>` },
+      { name: "Tax", html: `
+        <div class="lens"><h3><span class="n">₮</span>Highest tax payers anchored in Tasmania</h3>
+          ${taxRows}</div>` },
+    ])}`;
+  wireTabs($("panel-body"));
 }
 
 function setActiveView(btn) {
@@ -1089,6 +1165,16 @@ function setActiveView(btn) {
     const el = document.getElementById(b);
     if (el) el.classList.toggle("active", b === btn);
   });
+  // A view that takes the map over -- startup bubbles, visitor-flow lines,
+  // the high-income layer -- records that in categoryActive. Only goIsland
+  // undid it, so leaving Startups for any other view left its green bubbles
+  // sitting under the new panel, labelling the map with the wrong thing.
+  // Every view passes through here, and the ones that own the map draw
+  // theirs immediately after, so this is the one place it belongs.
+  if (categoryActive) {
+    categoryActive = null;
+    if (allMarkers.length) drawMarkers(allMarkers);
+  }
 }
 
 /* ---------- CRM pipeline (FR-27) ---------- */
@@ -1115,13 +1201,27 @@ async function showPipeline() {
       || `<p class="dim" style="font-size:12px">empty</p>`;
     return `<div class="lens"><h3><span class="n" style="background:${CRM_COLORS[s]}">${d.counts[s]}</span>${s.toUpperCase()}</h3>${items}</div>`;
   }).join("");
+  const stageChart = B(CRM_STAGES.map((s) => ({ label: s, value: d.counts[s] })),
+    { limit: 6, empty: "No deals in the pipeline yet." });
   $("panel-body").innerHTML = `
     <h2 class="scope">Pipeline</h2>
-    <div class="scope-sub">${d.counts.contacted + d.counts.quoted} active ·
-      ${d.counts.won} won · ${d.counts.lost} lost${d.win_rate != null ? ` · win rate ${d.win_rate}%` : ""} ·
-      won/lost outcomes feed the oracle's propensity scoring</div>
-    <div class="lens" style="border-color:var(--amber)"><h3><span class="n">⏰</span>Due now</h3>${due}</div>
-    ${cols}`;
+    <div class="scope-sub">Won and lost outcomes feed the oracle's propensity scoring,
+      so this board is training data as well as a deals list.</div>
+    <div class="kpis">
+      ${kpi(d.counts.contacted + d.counts.quoted, "active deals")}
+      ${kpi(d.counts.won, "won")}
+      ${kpi(d.counts.lost, "lost")}
+      ${kpi(d.win_rate == null ? null : d.win_rate + "%", "win rate")}
+    </div>
+    ${tabify("pip", [
+      { name: "Due now", html: `
+        <div class="lens" style="border-color:var(--amber)">
+          <h3><span class="n">⏰</span>Due now</h3>${due}</div>` },
+      { name: "Board", html: cols },
+      { name: "By stage", html: `
+        <div class="lens"><h3><span class="n">▦</span>Where the deals sit</h3>${stageChart}</div>` },
+    ])}`;
+  wireTabs($("panel-body"));
 }
 
 async function setCrm(bizId, stage) {
@@ -1182,28 +1282,65 @@ async function showMarket() {
        <td>${e.town || "—"}</td><td class="num">${e.rooms_est ?? "—"}</td>
        <td class="num">${e.spillover ? e.spillover.jobs_model : "—"}</td></tr>`).join("");
 
+  // Charts for the three lists that carry comparable numbers. Every one of
+  // these is a PROXY, not a measurement, so each chart says so beside itself
+  // rather than leaving the caveat to a note at the bottom of the page.
+  const leakChart = B(seg.leaks.map((l) => ({
+      label: l.town, value: l.leak_score,
+      note: `${l.invisible}/${l.of_visitor_businesses}${l.low_confidence ? " low conf." : ""}`,
+    })), { tone: "warn", limit: 12, empty: "No demand leaks computed." });
+  const premChart = B(solid.slice(0, 10).map((t) => ({
+      label: t.town, value: t.index, note: `${t.fnb_total} F&B` })),
+    { limit: 10, empty: "No towns with a solid F&B sample." });
+  const valueChart = B(solid.slice(-10).reverse().map((t) => ({
+      label: t.town, value: t.index, note: `${t.fnb_total} F&B` })),
+    { limit: 10, empty: "No towns with a solid F&B sample." });
+  const tierCounts = ["Tasmania 1", "Tasmania 2", "Tasmania 3"].map((t) => ({
+    label: t, value: seg.segments.filter((s) => s.tier === t).length }));
+
   $("panel-body").innerHTML = `
     <h2 class="scope">The market</h2>
     <div class="scope-sub">Consumer tiers, recoverable demand, the affluence proxy and the
-      supply pipeline — every computed number from tasmap.db, every model labeled.</div>
-    ${tierLens("Tasmania 1", "①", "consuming towns")}
-    ${tierLens("Tasmania 2", "②", "serving towns")}
-    ${tierLens("Tasmania 3", "③", "value-led towns")}
-    <div class="lens"><h3><span class="n">⌁</span>Demand leaks — optimize here first</h3>
-      <table class="tax"><tr><th>Town</th><th>Tier</th><th>Invisible</th><th>Leak score</th></tr>
-      ${leakRows || '<tr><td colspan="4" class="dim">none</td></tr>'}</table>
-      <p class="dim" style="margin-top:6px;font-size:11px">Invisible visitor-economy businesses
-        weighted by tier composite — fix findability where the spend is. Click a town to drill in.</p></div>
-    <div class="lens"><h3><span class="n">◆</span>Premium towns (F&amp;B-mix proxy)</h3>
-      ${premList(solid.slice(0, 6))}</div>
-    <div class="lens"><h3><span class="n">◇</span>Most value-led towns</h3>
-      ${premList(solid.slice(-6).reverse())}
-      <p class="dim" style="margin-top:6px;font-size:11px">${prem.note}</p></div>
-    <div class="lens"><h3><span class="n">⛏</span>Supply wall — hospitality developments in the signals</h3>
-      <table class="tax"><tr><th>Signal</th><th>Where</th><th>Rooms</th><th>Jobs (model)</th></tr>
-      ${supRows || '<tr><td colspan="4" class="dim">no pipeline signals yet — the daily watch fills this</td></tr>'}</table>
-      <p class="dim" style="margin-top:6px;font-size:11px">${sup.model_note} ${sup.source_note}</p></div>
-    <div class="lens"><p class="dim" style="font-size:11px">${seg.note}</p></div>`;
+      supply pipeline — every computed number from tasmap.db, every model labelled.</div>
+    <div class="kpis">
+      ${kpi(seg.segments.length, "towns segmented")}
+      ${kpi(seg.leaks.length, "towns with demand leaking")}
+      ${kpi(solid.length, "towns with a solid F&B sample")}
+      ${kpi(sup.totals.entries, "supply-pipeline signals")}
+    </div>
+    ${tabify("mkt", [
+      { name: "Tiers", html: `
+        <div class="lens"><h3><span class="n">▦</span>How the 101 towns split</h3>
+          ${B(tierCounts, { unit: "towns" })}
+          <p class="dim" style="font-size:11px;margin-top:7px">${seg.note}</p></div>
+        ${tierLens("Tasmania 1", "①", "consuming towns")}
+        ${tierLens("Tasmania 2", "②", "serving towns")}
+        ${tierLens("Tasmania 3", "③", "value-led towns")}` },
+      { name: "Demand leaks", html: `
+        <div class="lens"><h3><span class="n">⌁</span>Optimize here first</h3>
+          ${leakChart}
+          <p class="dim" style="font-size:11px;margin-top:7px">Leak score ranks invisible
+            visitor-economy businesses weighted by the town's tier composite — fix
+            findability where the spend is. The count behind each score is printed beside
+            it. This is a ranking of opportunity, not a measurement of lost revenue.</p></div>` },
+      { name: "Affluence proxy", html: `
+        <div class="lens"><h3><span class="n">◆</span>Most premium towns</h3>${premChart}</div>
+        <div class="lens"><h3><span class="n">◇</span>Most value-led towns</h3>${valueChart}
+          <p class="dim" style="font-size:11px;margin-top:7px">${prem.note}</p></div>` },
+      { name: "Supply pipeline", html: `
+        <div class="lens"><h3><span class="n">⛏</span>Hospitality developments in the signals</h3>
+          <table class="tax"><tr><th>Signal</th><th>Where</th><th>Rooms</th><th>Jobs (model)</th></tr>
+          ${supRows || '<tr><td colspan="4" class="dim">no pipeline signals yet — the daily watch fills this</td></tr>'}</table>
+          <p class="dim" style="font-size:11px;margin-top:7px">${sup.model_note}</p>
+          <p class="dim" style="font-size:11px;margin-top:4px">${sup.source_note}</p></div>` },
+      { name: "Method", html: `
+        <div class="lens"><h3><span class="n">≣</span>What these numbers are</h3>
+          <p class="dim" style="font-size:12px;line-height:1.6">${seg.note}</p>
+          <p class="dim" style="font-size:12px;line-height:1.6;margin-top:8px">${prem.note}</p>
+          <p class="dim" style="font-size:12px;line-height:1.6;margin-top:8px">${sup.model_note}</p>
+          <p class="dim" style="font-size:12px;line-height:1.6;margin-top:8px">${sup.source_note}</p></div>` },
+    ])}`;
+  wireTabs($("panel-body"));
 }
 
 /* ---------- sector in-and-out pages (the 8-layer template) ---------- */
@@ -1218,10 +1355,66 @@ async function showSectors() {
     `<div class="rowlink" onclick="showSector('${c.key}')">
        <span>${c.label}</span>
        <span class="meta">${c.sectors.join(" + ")} · ${c.businesses.toLocaleString()} businesses</span></div>`).join("");
+  const total = d.clusters.reduce((n, c) => n + c.businesses, 0);
   $("panel-body").innerHTML = `
     <h2 class="scope">Sector breakdowns</h2>
-    <div class="scope-sub">Eight analytical layers per sector — definition, money map, players, demand, forces, benchmarks, hidden patterns — plus a plain-English story. Every number computed or cited.</div>
+    <div class="scope-sub">Each sector opens as a dashboard — size, money map, players,
+      places, churn and signals — with every number computed or cited.</div>
+    <div class="kpis">
+      ${kpi(d.clusters.length, "sectors")}
+      ${kpi(total.toLocaleString(), "businesses covered")}
+      ${kpi(d.clusters[0] ? d.clusters[0].label : null, "largest sector")}
+    </div>
+    <div class="lens"><h3><span class="n">▦</span>Relative size</h3>
+      ${B(d.clusters.map((c) => ({ label: c.label, value: c.businesses })),
+          { limit: 12, empty: "No sectors defined." })}</div>
     <div class="lens"><h3><span class="n">▤</span>Pick a sector</h3>${rows}</div>`;
+}
+
+/* ---------- sector dashboard ---------- *
+ * This view used to render twelve stacked panels — 52 key-value rows and
+ * about 7,800 characters in one column, with a headline count styled the
+ * same as a methodology note. Everything was present and nothing was
+ * findable. It now opens on four figures that answer "how big, how visible,
+ * how concentrated, how volatile", and the twelve analytical layers live
+ * behind named tabs, in the order a reader actually asks for them.
+ *
+ * Nothing was deleted: every layer is still here, and the draft ones still
+ * carry their warning. They are no longer all shouting at once. */
+/** The shared bar chart, resolved late so figure.js load order cannot bite. */
+const B = (items, opts) => window.TasFigure.bars(items, opts);
+
+function kpi(value, label, flag) {
+  const v = (value === null || value === undefined || value === "")
+    ? '<em>not available</em>' : value;
+  return `<div class="kpi"><b>${v}</b><span>${label}${
+    flag ? ` <i style="color:var(--amber)">${flag}</i>` : ""}</span></div>`;
+}
+
+/** Tabs that reveal one pane at a time; the first is open. */
+function tabify(host, panes) {
+  const live = panes.filter((p) => p.html);
+  if (!live.length) return "";
+  const bar = live.map((p, i) =>
+    `<button role="tab" data-pane="${host}-${i}" aria-selected="${i === 0}">${p.name}</button>`).join("");
+  const body = live.map((p, i) =>
+    `<div class="tabpane" id="${host}-${i}"${i ? " hidden" : ""}>${p.html}</div>`).join("");
+  return `<div class="tabs" role="tablist" data-tabs="${host}">${bar}</div>${body}`;
+}
+
+function wireTabs(root) {
+  root.querySelectorAll('[role="tablist"]').forEach((bar) => {
+    bar.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-pane]");
+      if (!btn) return;
+      bar.querySelectorAll("button").forEach((b) => {
+        const on = b === btn;
+        b.setAttribute("aria-selected", on);
+        const pane = root.querySelector("#" + b.dataset.pane);
+        if (pane) pane.hidden = !on;
+      });
+    });
+  });
 }
 
 async function showSector(key) {
@@ -1232,23 +1425,41 @@ async function showSector(key) {
     `<a onclick="showSectors()">SECTORS</a><span class="sep">›</span>` +
     `<span class="here">${d.cluster.label.toUpperCase()}</span>`;
 
-  const regions = d.size.by_region.slice(0, 6).map((r) =>
-    `<div class="kv"><span>${r.region}</span><b>${r.n}</b></div>`).join("");
-  const chainRows = d.players.chains.map((c) =>
-    `<div class="kv"><span>${c.name}</span><b>${c.outlets} outlets</b></div>`).join("")
-    || `<p class="dim">No multi-outlet chains — independent operators.</p>`;
+  // Every list of numbers in this view is drawn as a chart. A column of
+  // figures makes a reader do the comparing; a bar does it for them, and the
+  // printed value is kept beside each bar so nothing has to be estimated.
+  const regions = B(d.size.by_region.map((r) => ({ label: r.region, value: r.n })),
+    { limit: 9, empty: "No regional breakdown held." });
+  const chainRows = B(d.players.chains.map((c) => ({ label: c.name, value: c.outlets })),
+    { unit: "outlets", limit: 8,
+      empty: "No multi-outlet chains — these are independent operators." });
+  // Share of the sector that cannot be found online, by town. A share is
+  // the comparable figure here: 9 of 10 invisible is a worse story than
+  // 40 of 400, and a raw count would rank them the other way round.
+  const findChart = B(d.findability.worst_towns.map((t) => ({
+      label: t.town, value: t.total ? Math.round((t.invisible / t.total) * 100) : null,
+      note: `${t.invisible}/${t.total}`,
+    })), { unit: "%", tone: "warn", limit: 8, ref: d.findability.invisible_pct,
+           refLabel: `sector average ${d.findability.invisible_pct}% invisible`,
+           empty: "No town-level findability figures." });
   const chainStages = (d.value_chain || []).map((s) =>
     `<div class="pattern"><b style="color:var(--moss)">${s.stage_order}. ${s.stage}</b> — ${s.description}
      <div class="dim" style="font-size:11.5px;margin-top:2px">↳ ${s.aggregator_note}</div></div>`).join("");
-  const lqRows = d.lq.slice(0, 8).map((l) =>
-    `<div class="kv"><span>${l.town}${l.low_confidence ? ' <small style="color:var(--amber)">low confidence</small>' : ""}</span>
-     <b>LQ ${l.lq}${l.lq >= 1.25 ? " ★" : ""}</b></div>`).join("")
-    || `<p class="dim">Not enough data for location quotients.</p>`;
+  // LQ is read against 1.0 — the point where a town has exactly its share.
+  // The reference line is what makes the chart legible, so it is drawn.
+  const lqRows = B(d.lq.map((l) => ({
+      label: l.town, value: l.lq,
+      note: (l.lq >= 1.25 ? "★" : "") + (l.low_confidence ? " low conf." : ""),
+      highlight: l.lq >= 1.25 && !l.low_confidence,
+    })), { limit: 10, ref: 1,
+           refLabel: "1.0 = the town's fair share of this sector",
+           empty: "Not enough data for location quotients." });
   const gapRows = d.gaps.slice(0, 6).map((g) =>
     `<div class="pattern">${g}</div>`).join("") || `<p class="dim">No gaps detected.</p>`;
-  const outlierRows = d.outliers.slice(0, 5).map((o) =>
-    `<div class="kv"><span>${o.key}</span><b>${o.value}% invisible (z ${o.z})</b></div>`).join("")
-    || `<p class="dim">No statistical outliers at current thresholds.</p>`;
+  const outlierRows = B(d.outliers.map((o) => ({
+      label: o.key, value: o.value, note: `z ${o.z}`,
+    })), { unit: "%", tone: "warn", limit: 6,
+           empty: "No statistical outliers at current thresholds." });
   const leadRows = d.warm_leads.slice(0, 6).map((w) =>
     `<div class="sig"><a>${w.name}</a><span class="sector-tag">${w.suburb}</span></div>`).join("")
     || `<p class="dim">Run the oracle for warm leads.</p>`;
@@ -1257,72 +1468,103 @@ async function showSector(key) {
        <div class="kv"><span>Trough month</span><b>${d.seasonality.trough}</b></div>
        <p class="dim" style="font-size:11px;margin-top:6px">${d.seasonality.method}</p>` : "";
 
+  const panes = [
+    { name: "Overview", html: `
+      <div class="lens"><h3><span class="n">▣</span>What this sector is</h3>
+        <p style="font-size:12.5px">${d.cluster.rationale}</p></div>
+      <div class="lens"><h3><span class="n">▤</span>Where it trades</h3>${regions}</div>
+      <div class="lens"><h3><span class="n">◉</span>Hardest to find online</h3>
+        ${findChart}
+        <p class="dim" style="font-size:11px;margin-top:7px">Share of the sector's
+          businesses in each town with no working website. The count behind each
+          share is printed beside it.</p></div>
+      ${d.policy ? `<div class="lens"><h3><span class="n">§</span>The official plan</h3>
+        <p style="font-size:12.5px">${d.policy.summary}</p>
+        <p class="dim" style="font-size:10.5px;margin-top:4px">${d.policy.source}</p></div>` : ""}` },
+
+    { name: "Market", html: !d.market && !chainStages ? "" : `
+      ${d.market ? `<div class="lens"><h3><span class="n">$</span>Market size</h3>
+        <div class="kv"><span>Visitor spend</span><b style="font-size:12px">${d.market.spend_label}</b></div>
+        <div class="kv"><span>Customers</span><b style="font-size:12px">${d.market.visitors_label}</b></div>
+        <div class="kv"><span>Spend per customer</span><b style="font-size:12px">${d.market.avg_spend_label}</b></div>
+        <p style="font-size:12.5px;margin-top:8px">${d.market.trend_note}</p>
+        <p class="dim" style="font-size:10.5px;margin-top:6px">${d.market.source}</p></div>` : ""}
+      ${chainStages ? `<div class="lens"><h3><span class="n">⇢</span>Follow one dollar</h3>${chainStages}
+        ${d.multiplier_note ? `<p class="dim" style="font-size:11.5px;margin-top:6px">${d.multiplier_note}</p>` : ""}</div>` : ""}
+      ${seasonal ? `<div class="lens"><h3><span class="n">◷</span>Seasonality</h3>${seasonal}</div>` : ""}` },
+
+    { name: "Players", html: `
+      <div class="lens"><h3><span class="n">⬢</span>Concentration</h3>
+        <div class="kv"><span>HHI (${d.players.hhi_note})</span>
+          <b>${d.players.hhi} — ${d.players.concentration_label}</b></div>
+        ${chainRows}</div>
+      ${d.entry_barriers ? `<div class="lens"><h3><span class="n">⊘</span>Barriers to entry</h3>
+        <p style="font-size:12.5px">${d.entry_barriers.content}</p></div>` : ""}
+      ${d.endowment ? `<div class="lens"><h3><span class="n">◈</span>What cannot be copied</h3>
+        <p style="font-size:12.5px">${d.endowment.content}</p></div>` : ""}` },
+
+    { name: "Places", html: `
+      <div class="lens"><h3><span class="n">◎</span>Where it clusters — location quotient</h3>
+        ${lqRows}
+        <p class="dim" style="font-size:11px;margin-top:6px">LQ &gt; 1.25 ★ = genuine
+          specialization. Small towns flagged low-confidence (LQ unstable under
+          ~4,100 residents).</p></div>
+      ${d.ladder ? `<div class="lens"><h3><span class="n">🪜</span>The value ladder</h3>
+        ${d.ladder.headline ? `<p style="font-size:13px">${d.ladder.headline}</p>` : ""}
+        <div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">ASSET + BEDS, NO EXPERIENCE DINING (COUNTRY)</b>
+          ${d.ladder.beds_no_experience.filter((x) => !x.metro_artifact).map((x) =>
+            `<div class="kv"><span>${x.town}</span><b>${x.attractions} attractions · ${x.beds} beds · 0 experience dining</b></div>`).join("")}</div>
+        <div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">ATTRACTIONS, NO MAPPED BEDS (COUNTRY, TOP 6)</b>
+          ${d.ladder.asset_no_beds.filter((x) => !x.metro_artifact).slice(0, 6).map((x) =>
+            `<div class="kv"><span>${x.town}</span><b>${x.attractions} attractions, 0 beds</b></div>`).join("")}</div>
+        <p class="dim" style="font-size:10.5px;margin-top:6px">${d.ladder.tours_note}</p>
+        ${d.ladder.notes.map((n) => `<p class="dim" style="font-size:10.5px">· ${n}</p>`).join("")}</div>` : ""}` },
+
+    { name: "Churn", html: !d.churn ? "" : `
+      <div class="lens"><h3><span class="n">⇄</span>The register breathing</h3>
+        <p style="font-size:13px">${d.churn.headline}</p>
+        <div class="kv"><span>Churn ratio (out ÷ in)</span><b>${d.churn.churn_ratio}</b></div>
+        <div class="kv"><span>${d.churn.fabric.cluster} fabric: registered &lt;36 months</span>
+          <b>${d.churn.fabric.young} of ${d.churn.fabric.matched} (${d.churn.fabric.young_pct}%)</b></div>
+        ${d.churn.outflow_by_category ? `<div style="margin-top:10px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">TOP CLOSURES BY CATEGORY (12M)</b>
+          ${B(d.churn.outflow_by_category.map((c) => ({ label: c.category, value: c.n })),
+              { tone: "warn", limit: 8, empty: "No cancellations recorded." })}</div>`
+          : `<p class="dim" style="font-size:11.5px">${d.churn.outflow_note}</p>`}
+        ${d.churn.notes.map((n) => `<p class="dim" style="font-size:10.5px;margin-top:4px">· ${n}</p>`).join("")}</div>` },
+
+    { name: "Signals", html: `
+      <div class="lens"><h3><span class="n">◬</span>Gaps</h3>${gapRows}</div>
+      <div class="lens"><h3><span class="n">⚠</span>Statistical outliers</h3>${outlierRows}
+        <p class="dim" style="font-size:11.5px;margin-top:8px">${d.shift_share.note}</p></div>
+      ${d.demand_codes ? `<div class="lens"><h3><span class="n">✎</span>Demand codes — who decides
+        <span class="flag">draft · judgement, not queries</span></h3>
+        <p style="font-size:12.5px">${d.demand_codes.who_decides}</p>
+        <div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">THE CODES</b>
+          ${d.demand_codes.codes.map((c) => `<p style="font-size:12px;margin:3px 0">· ${c}</p>`).join("")}</div>
+        <div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">ARCHETYPES</b>
+          ${d.demand_codes.archetypes.map((a) => `<p style="font-size:12px;margin:3px 0"><b style="color:var(--moss)">${a.name}</b> — ${a.note}</p>`).join("")}</div>
+        <p class="dim" style="font-size:11.5px;margin-top:6px"><b>So what:</b> ${d.demand_codes.so_what}</p></div>` : ""}
+      <div class="lens"><h3><span class="n">$</span>Warm leads in this sector</h3>${leadRows}</div>` },
+
+    { name: "Sources", html: `
+      <div class="lens"><h3><span class="n">≣</span>Where every figure came from</h3>
+        ${d.sources.map((s) => `<p class="dim" style="font-size:11.5px;line-height:1.5">· ${s}</p>`).join("")}</div>` },
+  ];
+
   $("panel-body").innerHTML = `
     <h2 class="scope">${d.cluster.label}</h2>
     <div class="scope-sub">${d.cluster.sectors.join(" + ")} ·
       <a style="color:var(--sea);cursor:pointer" onclick="showSectorStory('${key}')">read as a story →</a> ·
       <a style="color:var(--sea)" href="/report?type=sector&name=${encodeURIComponent(key)}" target="_blank">⎙ report ↗</a></div>
-    <div class="lens"><h3><span class="n">1</span>What it is</h3>
-      <p style="font-size:12.5px">${d.cluster.rationale}</p>
-      <div class="kv"><span>Businesses on the map</span><b>${d.size.businesses.toLocaleString()}</b></div>
-      <div class="kv"><span>Towns trading</span><b>${d.size.towns}</b></div>
-      ${regions}
-      ${d.market ? `<div class="kv" style="margin-top:6px"><span>Market size</span><b style="font-size:12px">${d.market.spend_label}</b></div>
-      <div class="kv"><span>Customers</span><b style="font-size:12px">${d.market.visitors_label}</b></div>
-      <p class="dim" style="font-size:10.5px">${d.market.source}</p>` : ""}</div>
-    ${chainStages ? `<div class="lens"><h3><span class="n">2</span>The money map — follow one dollar</h3>${chainStages}
-      ${d.multiplier_note ? `<p class="dim" style="font-size:11.5px;margin-top:6px">${d.multiplier_note}</p>` : ""}</div>` : ""}
-    <div class="lens"><h3><span class="n">3</span>Players & structure</h3>
-      <div class="kv"><span>Concentration (HHI, ${d.players.hhi_note})</span><b>${d.players.hhi} — ${d.players.concentration_label}</b></div>
-      ${chainRows}
-      ${d.entry_barriers ? `<p class="dim" style="font-size:11.5px;margin-top:6px">${d.entry_barriers.content}</p>` : ""}</div>
-    <div class="lens"><h3><span class="n">4</span>Demand & findability</h3>
-      ${d.market ? `<div class="kv"><span>Spend per customer</span><b style="font-size:12px">${d.market.avg_spend_label}</b></div>` : ""}
-      ${seasonal}
-      <div class="kv"><span>Invisible online</span><b>${d.findability.invisible_pct}%</b></div>
-      ${d.findability.worst_towns.slice(0, 4).map((t) =>
-        `<div class="kv"><span>${t.town}</span><b>${t.invisible}/${t.total} invisible</b></div>`).join("")}</div>
-    ${d.policy ? `<div class="lens"><h3><span class="n">5</span>The official plan</h3>
-      <p style="font-size:12.5px">${d.policy.summary}</p>
-      <p class="dim" style="font-size:10.5px;margin-top:4px">${d.policy.source}</p></div>` : ""}
-    <div class="lens"><h3><span class="n">6</span>Where it clusters — location quotient</h3>
-      ${lqRows}
-      <p class="dim" style="font-size:11px;margin-top:6px">LQ &gt; 1.25 ★ = genuine specialization. Small towns flagged low-confidence (LQ unstable under ~4,100 residents).</p></div>
-    <div class="lens"><h3><span class="n">7</span>Hidden patterns</h3>
-      ${gapRows}
-      <div style="margin-top:8px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">STATISTICAL OUTLIERS</b>${outlierRows}</div>
-      <p class="dim" style="font-size:11.5px;margin-top:8px">${d.shift_share.note}</p></div>
-    ${d.churn ? `<div class="lens"><h3><span class="n">⇄</span>Churn — the register breathing</h3>
-      <p style="font-size:13px">${d.churn.headline}</p>
-      <div class="kv"><span>Churn ratio (out ÷ in)</span><b>${d.churn.churn_ratio}</b></div>
-      <div class="kv"><span>${d.churn.fabric.cluster} fabric: registered &lt;36 months</span>
-        <b>${d.churn.fabric.young} of ${d.churn.fabric.matched} (${d.churn.fabric.young_pct}%)</b></div>
-      ${d.churn.outflow_by_category ? `<div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">TOP CLOSURES BY CATEGORY (12M)</b>
-        ${d.churn.outflow_by_category.slice(0, 5).map((c) =>
-          `<div class="kv"><span>${c.category}</span><b>${c.n} cancelled</b></div>`).join("")}</div>`
-        : `<p class="dim" style="font-size:11.5px">${d.churn.outflow_note}</p>`}
-      ${d.churn.notes.map((n) => `<p class="dim" style="font-size:10.5px;margin-top:4px">· ${n}</p>`).join("")}</div>` : ""}
-    ${d.ladder ? `<div class="lens"><h3><span class="n">🪜</span>The value ladder — rice to biryani</h3>
-      ${d.ladder.headline ? `<p style="font-size:13px">${d.ladder.headline}</p>` : ""}
-      <div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">ASSET + BEDS, NO EXPERIENCE DINING (COUNTRY)</b>
-        ${d.ladder.beds_no_experience.filter((x) => !x.metro_artifact).map((x) =>
-          `<div class="kv"><span>${x.town}</span><b>${x.attractions} attractions · ${x.beds} beds · 0 experience dining</b></div>`).join("")}</div>
-      <div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">ATTRACTIONS, NO MAPPED BEDS (COUNTRY, TOP 6)</b>
-        ${d.ladder.asset_no_beds.filter((x) => !x.metro_artifact).slice(0, 6).map((x) =>
-          `<div class="kv"><span>${x.town}</span><b>${x.attractions} attractions, 0 beds</b></div>`).join("")}</div>
-      <p class="dim" style="font-size:10.5px;margin-top:6px">${d.ladder.tours_note}</p>
-      ${d.ladder.notes.map((n) => `<p class="dim" style="font-size:10.5px">· ${n}</p>`).join("")}</div>` : ""}
-    ${d.demand_codes ? `<div class="lens"><h3><span class="n">✎</span>Demand codes — who decides
-      <span style="margin-left:auto;font-size:10px;color:var(--amber);letter-spacing:1px">DRAFT — JUDGMENT, NOT QUERIES</span></h3>
-      <p style="font-size:12.5px">${d.demand_codes.who_decides}</p>
-      <div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">THE CODES</b>
-        ${d.demand_codes.codes.map((c) => `<p style="font-size:12px;margin:3px 0">· ${c}</p>`).join("")}</div>
-      <div style="margin-top:6px"><b style="font-size:11px;letter-spacing:1px;color:var(--ink-dim)">ARCHETYPES</b>
-        ${d.demand_codes.archetypes.map((a) => `<p style="font-size:12px;margin:3px 0"><b style="color:var(--moss)">${a.name}</b> — ${a.note}</p>`).join("")}</div>
-      <p class="dim" style="font-size:11.5px;margin-top:6px"><b>So what:</b> ${d.demand_codes.so_what}</p></div>` : ""}
-    <div class="lens"><h3><span class="n">$</span>Warm leads in this sector</h3>${leadRows}</div>
-    <div class="lens" style="background:var(--bg-card)"><h3><span class="n">≣</span>Sources</h3>
-      ${d.sources.map((s) => `<p class="dim" style="font-size:11px">· ${s}</p>`).join("")}</div>`;
+    <div class="kpis">
+      ${kpi(d.size.businesses.toLocaleString(), "businesses on the map")}
+      ${kpi(d.findability.invisible_pct + "%", "invisible online")}
+      ${kpi(d.size.towns, "towns trading")}
+      ${d.churn ? kpi(d.churn.churn_ratio, "churn ratio (out ÷ in)")
+                : kpi(d.players.hhi, "concentration (HHI)")}
+    </div>
+    ${tabify("sec", panes)}`;
+  wireTabs($("panel-body"));
 }
 
 async function showSectorStory(key) {
@@ -1401,20 +1643,19 @@ async function showStartups() {
   markerLayer.clearLayers();
   categoryActive = "startups";
   if (d.by_postcode.length) {
-    const maxN = Math.max(...d.by_postcode.map((p) => p.n));
-    d.by_postcode.forEach((pc) => {
-      const bubble = L.circleMarker([pc.lat, pc.lon], {
-        radius: 7 + 26 * Math.sqrt(pc.n / maxN),
-        color: "#7fb069", fillColor: "#7fb069", fillOpacity: 0.25, weight: 1.5,
-      });
-      bubble.bindTooltip(`${pc.postcode} ${pc.locality} — ${pc.n} new businesses (18 months)`);
-      bubble.on("click", () => showAbrPostcode(pc.postcode));
-      markerLayer.addLayer(bubble);
-    });
+    markerLayer.addLayer(bubbleGroup(d.by_postcode, {
+      latlng: (pc) => [pc.lat, pc.lon],
+      size: (pc) => pc.n,
+      style: { color: "#7fb069", fillColor: "#7fb069", fillOpacity: 0.25, weight: 1.5 },
+      tip: (pc) => `${pc.postcode} ${pc.locality} — ${pc.n} new businesses (${d.months} months)`,
+      click: (pc) => showAbrPostcode(pc.postcode),
+    }));
   }
-  const catRows = d.by_category.map((c) =>
-    `<div class="kv"><span>${c.category}</span><b>${c.n}</b></div>`).join("")
-    || `<p class="dim">No category signal in names yet.</p>`;
+  const catRows = B(d.by_category.map((c) => ({ label: c.category, value: c.n })),
+    { limit: 10, empty: "No category signal in names yet." });
+  const whereRows = B(d.by_postcode.map((p) => ({
+      label: `${p.postcode} ${p.locality}`, value: p.n })),
+    { limit: 12, empty: "No postcode breakdown." });
   const newRows = d.newest.map((n) =>
     `<div class="rowlink" onclick="showAbrEntity('${n.abn}')">
        <span><i class="dot" style="background:var(--moss)"></i>${n.name}</span>
@@ -1422,16 +1663,42 @@ async function showStartups() {
   const newsRows = d.funding_news.map((f) =>
     `<div class="sig"><span class="src-tag">NEWS</span><a href="${f.url}" target="_blank" rel="noopener">${f.title}</a></div>`).join("")
     || `<p class="dim">No startup/funding headlines in the current signal window.</p>`;
+  const gstPct = d.total ? Math.round((d.trading / d.total) * 100) : null;
   $("panel-body").innerHTML = `
     <h2 class="scope">Startup Radar</h2>
-    <div class="scope-sub">${d.trading.toLocaleString()} GST-active startups — trading for real — from ${d.total.toLocaleString()} registrations in the last ${d.months} months · green bubbles = where they're appearing</div>
-    <div class="lens"><h3><span class="n">⭑</span>Newest GST-active startups (public record, ABR)</h3>${newRows}</div>
-    <div class="lens"><h3><span class="n">▦</span>What they do (name-inferred)</h3>${catRows}</div>
-    <div class="lens"><h3><span class="n">◉</span>Startup &amp; funding news (live signals)</h3>${newsRows}</div>
-    <div class="lens" style="background:var(--bg-card)"><p class="dim" style="font-size:12px">
-      Sources: ABN registration dates (ABR public record) + live news signals. Private
-      funding rounds aren't published anywhere reliable for Tasmania — what appears in the
-      news is what's knowable. New + GST-active + invisible online = the warmest possible lead.</p></div>`;
+    <div class="scope-sub">New ABNs in the last ${d.months} months · green bubbles on the
+      map show where they are appearing</div>
+    <div class="kpis">
+      ${kpi(d.trading.toLocaleString(), "GST-active — trading for real")}
+      ${kpi(d.total.toLocaleString(), `registrations in ${d.months} months`)}
+      ${kpi(gstPct === null ? null : gstPct + "%", "of registrations are trading")}
+      ${kpi(d.by_postcode.length, "postcodes with a new business")}
+    </div>
+    ${tabify("sta", [
+      { name: "Newest", html: `<div class="lens"><h3><span class="n">⭑</span>Newest
+          GST-active startups (public record, ABR)</h3>${newRows}</div>` },
+      { name: "What they do", html: `<div class="lens"><h3><span class="n">▦</span>Inferred
+          from the registered name</h3>${catRows}
+          <p class="dim" style="font-size:11px;margin-top:7px">The ABR publishes no industry
+            code, so these are read from business names — a signal, not a classification.</p></div>` },
+      { name: "Where", html: `<div class="lens"><h3><span class="n">◉</span>Postcodes with the
+          most new businesses</h3>${whereRows}
+          <p class="dim" style="font-size:11px;margin-top:7px">The ABR publishes postcode
+            only, so each bubble sits at the postcode centroid, not at an address.</p></div>` },
+      { name: "News", html: `<div class="lens"><h3><span class="n">◉</span>Startup &amp;
+          funding headlines (live signals)</h3>${newsRows}</div>` },
+      { name: "Sources", html: `<div class="lens"><h3><span class="n">≣</span>Where this
+          comes from</h3>
+          <p class="dim" style="font-size:12px;line-height:1.6">ABN registration dates from
+          the ABR public record, plus live news signals. Private funding rounds are not
+          published anywhere reliable for Tasmania — what reaches the news is what is
+          knowable, so absence here is not evidence of absence.</p>
+          <p class="dim" style="font-size:12px;line-height:1.6;margin-top:8px">"GST-active"
+          means the business is registered for GST, which is the closest public proxy for
+          actually trading. New + GST-active + invisible online is the warmest lead the
+          data can produce.</p></div>` },
+    ])}`;
+  wireTabs($("panel-body"));
 }
 
 function showMap() {
@@ -1491,27 +1758,71 @@ async function showCouncil() {
     `<div class="kv"><span>${c.name} <small style="color:var(--ink-dim)">${c.description}</small></span>
        <b>${c.pct}% <small style="color:var(--ink-dim)">${c.linked.toLocaleString()} / ${c.total.toLocaleString()}</small></b></div>`).join("");
 
+  const regionChart = B(d.regions.map((r) => ({
+      label: r.region, value: r.businesses,
+      note: `${Math.round(100 * r.invisible / r.businesses)}% invisible` })),
+    { limit: 10, empty: "No regional breakdown." });
+  const invisChart = B(d.regions.map((r) => ({
+      label: r.region,
+      value: r.businesses ? Math.round(100 * r.invisible / r.businesses) : null,
+      note: `${r.invisible}/${r.businesses}` })),
+    { unit: "%", tone: "warn", limit: 10, empty: "No findability breakdown." });
+  const connChart = B((fabric.connections || []).map((c) => ({
+      label: c.name, value: c.pct,
+      note: `${c.linked.toLocaleString()}/${c.total.toLocaleString()}` })),
+    { unit: "%", limit: 8, empty: "No link coverage recorded." });
+  const sourceChart = B(Object.entries(fabric.source_counts || {})
+      .map(([k, v]) => ({ label: k.replace("_", " "), value: v })),
+    { limit: 8, empty: "No source runs recorded." });
+
   $("panel-body").innerHTML = `
     <h2 class="scope">Council Dashboard</h2>
-    <div class="scope-sub">Moat metrics, scoring v${m.score_version} · <a style="color:var(--sea)" href="/methodology.html" target="_blank">public methodology ↗</a> · <a style="color:var(--sea)" href="/api/export/businesses.csv">export CSV ↓</a></div>
-    <div class="lens"><h3><span class="n">◎</span>Coverage & freshness (the moat)</h3>
-      <div class="kv"><span>Coverage</span><b>${coverage}</b></div>
-      <div class="kv"><span>Businesses mapped</span><b>${m.businesses_mapped.toLocaleString()}</b></div>
-      <div class="kv"><span>ABN-linked records</span><b>${m.abn_linked.toLocaleString()}</b></div>
-      <div class="kv"><span>Data fresh (source or field)</span><b>${m.fresh_pct}%</b></div>
-      <div class="kv"><span>Field-verified within ${m.sla_days}-day SLA</span><b>${m.verified_in_sla_pct}% (${m.field_verified} records)</b></div>
-      <div class="kv"><span>Verification queue open</span><b>${m.verification_queue_open.toLocaleString()}</b></div>
-      <div class="kv"><span>Chain relationships mapped</span><b>${m.chain_edges.toLocaleString()}</b></div>
-      <div class="kv"><span>Registered but not yet mapped (ABR)</span><b>${(m.registered_unmapped || 0).toLocaleString()}</b></div>
+    <div class="scope-sub">Moat metrics, scoring v${m.score_version} ·
+      <a style="color:var(--sea)" href="/methodology.html" target="_blank">public methodology ↗</a> ·
+      <a style="color:var(--sea)" href="/api/export/businesses.csv">export CSV ↓</a></div>
+    <div class="kpis">
+      ${kpi(m.businesses_mapped.toLocaleString(), "businesses mapped")}
+      ${kpi(m.coverage_pct == null ? null : m.coverage_pct + "%", "of trading TAS ABNs")}
+      ${kpi((m.registered_unmapped || 0).toLocaleString(), "registered, not yet mapped")}
+      ${kpi(m.claims_pending == null ? null : m.claims_pending.toLocaleString(),
+            "owner claims awaiting review")}
     </div>
-    <div class="lens"><h3><span class="n">⛓</span>Tasmania data fabric</h3>
-      <p class="dim" style="font-size:12px;margin-bottom:8px">Every source is tracked by freshness; every business becomes more valuable as identity, contact, context and field-truth links accumulate.</p>
-      ${connectionRows}
-      <table class="tax" style="margin-top:10px"><tr><th>Source</th><th>Domain</th><th>Status</th><th>Last run</th></tr>${sourceRows}</table></div>
-    <div class="lens"><h3><span class="n">▦</span>Regions at a glance</h3>
-      <table class="tax"><tr><th>Region</th><th>Biz</th><th>Presence</th><th>Fresh</th><th>Opp.</th><th>Invisible</th></tr>${regionRows}</table></div>
-    <div class="lens"><h3><span class="n">✓</span>Verification queue — highest priority</h3>${queueRows}</div>
-    <div class="lens"><h3><span class="n">✎</span>Owner claims awaiting review (human-in-the-loop)</h3><div id="claims-box">${claimRows}</div></div>`;
+    ${tabify("cou", [
+      { name: "Coverage", html: `
+        <div class="lens"><h3><span class="n">◎</span>The moat, in numbers</h3>
+          <div class="kv"><span>Coverage</span><b>${coverage}</b></div>
+          <div class="kv"><span>ABN-linked records</span><b>${m.abn_linked.toLocaleString()}</b></div>
+          <div class="kv"><span>Data fresh (source or field)</span><b>${m.fresh_pct}%</b></div>
+          <div class="kv"><span>Field-verified within ${m.sla_days}-day SLA</span>
+            <b>${m.verified_in_sla_pct}% (${m.field_verified} records)</b></div>
+          <div class="kv"><span>Verification queue open</span><b>${m.verification_queue_open.toLocaleString()}</b></div>
+          <div class="kv"><span>Chain relationships mapped</span><b>${m.chain_edges.toLocaleString()}</b></div></div>
+        <div class="lens"><h3><span class="n">▦</span>Businesses by region</h3>${regionChart}</div>` },
+      { name: "Findability", html: `
+        <div class="lens"><h3><span class="n">◉</span>Share invisible online, by region</h3>
+          ${invisChart}
+          <p class="dim" style="font-size:11px;margin-top:7px">A share, not a count — so a
+            small region with a bad ratio is not hidden behind a large one. The count behind
+            each share is printed beside it.</p></div>
+        <div class="lens"><h3><span class="n">▤</span>Region detail</h3>
+          <table class="tax"><tr><th>Region</th><th>Biz</th><th>Presence</th><th>Fresh</th>
+            <th>Opp.</th><th>Invisible</th></tr>${regionRows}</table></div>` },
+      { name: "Data fabric", html: `
+        <div class="lens"><h3><span class="n">⛓</span>How connected each record is</h3>
+          ${connChart}
+          <p class="dim" style="font-size:11px;margin-top:7px">Every business becomes more
+            valuable as identity, contact, context and field-truth links accumulate.</p></div>
+        <div class="lens"><h3><span class="n">◷</span>Source pipeline status</h3>${sourceChart}
+          <table class="tax" style="margin-top:10px"><tr><th>Source</th><th>Domain</th>
+            <th>Status</th><th>Last run</th></tr>${sourceRows}</table></div>` },
+      { name: "Verify queue", html: `
+        <div class="lens"><h3><span class="n">✓</span>Highest priority first</h3>${queueRows}</div>` },
+      { name: "Claims", html: `
+        <div class="lens"><h3><span class="n">✎</span>Owner claims awaiting review
+          <span class="flag">human in the loop</span></h3>
+          <div id="claims-box">${claimRows}</div></div>` },
+    ])}`;
+  wireTabs($("panel-body"));
 }
 
 async function reviewClaim(id, approve) {
@@ -1625,34 +1936,68 @@ async function showEcosystem() {
       <p class="dim" style="font-size:11px;margin-bottom:6px">Q277-278, 640, 744-745 · the highest-value fix list</p>
       ${ans.invisible_in_flow.businesses.slice(0, 8).map((b) =>
         `<div class="rowlink" style="cursor:default"><span>${b.name}</span><span class="meta">${b.suburb} · ${b.digital_score}/100</span></div>`).join("")}</div>` : "";
+  const covChart = B([
+    { label: "Answerable now", value: cov.question_tally.live },
+    { label: "Partial — needs a feed", value: cov.question_tally.partial },
+    { label: "Needs external data", value: cov.question_tally.data },
+  ], { unit: "questions", empty: "No coverage tally." });
+  const flowChart = B(d.intelligence.top_flow_controllers.map((x) => ({
+      label: x.node, value: x.visitors_month, note: x.type })),
+    { limit: 10, empty: "No flow controllers computed." });
+  const cascChart = B(casc.regions_hit.map((r) => ({
+      label: r.region, value: r.visitors_lost_month, note: `${r.pct_of_region}%` })),
+    { tone: "warn", limit: 10, empty: "No cascade computed." });
+
   $("panel-body").innerHTML = `
     <h2 class="scope">The Ecosystem Graph</h2>
-    <div class="scope-sub">${d.counts.nodes} nodes · ${d.counts.edges} typed edges
-      (${d.counts.gateways} gateways, ${d.counts.regions} regions, ${d.counts.towns} towns) ·
-      every edge carries weight + confidence + evidence</div>
-    <div class="lens" style="background:var(--bg-card)"><h3><span class="n">◆</span>Coverage of the 760 questions</h3>
-      <div class="kv"><span>Answerable now</span><b style="color:var(--moss)">${cov.question_tally.live}</b></div>
-      <div class="kv"><span>Partial (structure live, number needs a feed)</span><b style="color:var(--amber)">${cov.question_tally.partial}</b></div>
-      <div class="kv"><span>Needs an external data feed</span><b style="color:var(--ink-dim)">${cov.question_tally.data}</b></div>
-      <p class="dim" style="font-size:12px;margin-top:6px">${cov.summary}</p></div>
-    <div class="lens"><h3><span class="n">⚡</span>Shock simulator (Section 32)</h3>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <select id="eco-gw" style="flex:1;min-width:150px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:7px">${gwOpts}</select>
-        <input id="eco-pct" type="number" value="10" style="width:70px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:7px">
-        <span class="dim">% arrivals</span>
-        <button class="act-btn" onclick="runEcoSim('sim')">Simulate</button>
-        <button class="act-btn ghost" onclick="runEcoSim('cascade')">If it fails</button>
-      </div>
-      <div id="eco-sim-out" style="margin-top:10px"></div></div>
-    <div class="lens"><h3><span class="n">◉</span>Top flow controllers (Section 35)</h3>${flow}
-      <p class="dim" style="font-size:11px;margin-top:4px">${d.intelligence.note}</p></div>
-    <div class="lens" style="border-color:var(--red)"><h3><span class="n">!</span>Cascade — if Hobart Airport fails</h3>
-      <div class="kv"><span>Total visitors lost / month</span><b style="color:var(--red)">${casc.total_visitors_lost_month.toLocaleString()}</b></div>
-      <div class="kv"><span>Towns downstream</span><b>${casc.towns_downstream}</b></div>${cascRows}</div>
-    <div class="lens"><h3><span class="n">◈</span>Hidden dependencies (Section 35)</h3>
-      <p class="dim" style="font-size:12px;margin-bottom:6px">Towns that quietly share one gateway — co-exposed to a single shock, invisible to each business.</p>${hidden}</div>
-    ${ansHtml}
-    <div class="lens"><h3><span class="n">▤</span>All 40 sections · 760 questions — honest coverage</h3>${covRows}</div>`;
+    <div class="scope-sub">Every edge carries weight, confidence and evidence — the model is
+      the connective tissue, the feeds are the fuel.</div>
+    <div class="kpis">
+      ${kpi(d.counts.nodes, "nodes")}
+      ${kpi(d.counts.edges, "typed edges")}
+      ${kpi(cov.question_tally.live, `of ${cov.total_questions} questions answerable now`)}
+      ${kpi(d.counts.gateways, "gateways")}
+    </div>
+    ${tabify("eco", [
+      { name: "Coverage", html: `
+        <div class="lens"><h3><span class="n">◆</span>Coverage of the 760 questions</h3>
+          ${covChart}
+          <p class="dim" style="font-size:12px;margin-top:7px">${cov.summary}</p></div>
+        <div class="lens"><h3><span class="n">▦</span>Sections by status</h3>
+          ${B([
+            { label: "Live", value: cov.section_tally.live },
+            { label: "Partial", value: cov.section_tally.partial },
+            { label: "Needs a feed", value: cov.section_tally.data },
+          ], { unit: "sections" })}</div>` },
+      { name: "All 40 sections", html: `
+        <div class="lens"><h3><span class="n">▤</span>Every section, honestly graded</h3>
+          ${covRows}</div>` },
+      { name: "Flow", html: `
+        <div class="lens"><h3><span class="n">◉</span>Top flow controllers</h3>${flowChart}
+          <p class="dim" style="font-size:11px;margin-top:7px">${d.intelligence.note}</p></div>
+        <div class="lens"><h3><span class="n">◈</span>Hidden dependencies</h3>
+          <p class="dim" style="font-size:12px;margin-bottom:7px">Towns that quietly share one
+            gateway — co-exposed to a single shock, invisible to each business.</p>${hidden}</div>` },
+      { name: "Shock", html: `
+        <div class="lens"><h3><span class="n">⚡</span>Shock simulator
+          <span class="flag">model, not a forecast</span></h3>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="eco-gw" style="flex:1;min-width:150px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:7px">${gwOpts}</select>
+            <input id="eco-pct" type="number" value="10" style="width:70px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:7px">
+            <span class="dim">% arrivals</span>
+            <button class="act-btn" onclick="runEcoSim('sim')">Simulate</button>
+            <button class="act-btn ghost" onclick="runEcoSim('cascade')">If it fails</button>
+          </div>
+          <div id="eco-sim-out" style="margin-top:10px"></div></div>
+        <div class="lens" style="border-color:var(--red)">
+          <h3><span class="n">!</span>Cascade — if Hobart Airport fails</h3>
+          <div class="kv"><span>Total visitors lost / month</span>
+            <b style="color:var(--red)">${casc.total_visitors_lost_month.toLocaleString()}</b></div>
+          <div class="kv"><span>Towns downstream</span><b>${casc.towns_downstream}</b></div>
+          ${cascChart}</div>` },
+      { name: "Questions", html: ansHtml },
+    ])}`;
+  wireTabs($("panel-body"));
 }
 
 async function runEcoSim(action) {
@@ -1732,17 +2077,36 @@ async function showSources() {
     const title = FACT_GROUP_LABELS[name] || (name[0].toUpperCase() + name.slice(1));
     return `<div class="lens"><h3><span class="n">${icon}</span>${title}</h3>${rows}</div>`;
   }).join("");
+  const statusChart = B([
+    { label: "Verified", value: d.counts.verified },
+    { label: "Partial", value: d.counts.partial },
+    { label: "Unknown", value: d.counts.unknown },
+  ], { unit: "figures", empty: "No facts compiled." });
+
   $("panel-body").innerHTML = `
     <h2 class="scope">Sourced Facts</h2>
-    <div class="scope-sub">${d.counts.total} official figures ·
-      <span style="color:var(--moss)">${d.counts.verified} verified</span> ·
-      <span style="color:var(--amber)">${d.counts.partial} partial</span> ·
-      <span style="color:var(--ink-dim)">${d.counts.unknown} unknown</span> ·
-      compiled ${d.research_date}</div>
-    <div class="lens" style="background:var(--bg-card)"><h3><span class="n">⚖</span>The rule</h3>
-      <p class="dim" style="font-size:12px">${d.rule}</p>
-      <p class="dim" style="font-size:11.5px;margin-top:6px"><b>Never add together:</b> ${d.note}</p></div>
-    ${groups}`;
+    <div class="scope-sub">Official figures only, each with its publisher and period —
+      compiled ${d.research_date}.</div>
+    <div class="kpis">
+      ${kpi(d.counts.total, "official figures")}
+      ${kpi(d.counts.verified, "verified")}
+      ${kpi(d.counts.partial, "partial")}
+      ${kpi(d.counts.unknown, "nobody publishes it")}
+    </div>
+    ${tabify("src", [
+      { name: "The rule", html: `
+        <div class="lens" style="background:var(--bg-card)">
+          <h3><span class="n">⚖</span>The rule</h3>
+          <p class="dim" style="font-size:12.5px;line-height:1.65">${d.rule}</p>
+          <p class="dim" style="font-size:12px;margin-top:9px"><b>Never add together:</b>
+            ${d.note}</p></div>
+        <div class="lens"><h3><span class="n">▦</span>How much is actually verified</h3>
+          ${statusChart}
+          <p class="dim" style="font-size:11px;margin-top:7px">"Unknown" means nobody
+            publishes the figure — it stays blank rather than being estimated.</p></div>` },
+      { name: "All figures", html: groups },
+    ])}`;
+  wireTabs($("panel-body"));
 }
 window.showSources = showSources;
 
@@ -1789,25 +2153,59 @@ async function showAccuracy() {
     `<div class="kv"><span>${g.gap} <small class="dim" style="font-size:11px">${g.unlock}</small></span>
      <b>${g.have.toLocaleString()} / ${g.of.toLocaleString()}</b></div>`).join("");
 
+  // The share of each claim that rests on something we measured ourselves is
+  // the single most important number on this page, so it gets a chart.
+  const observedChart = B(d.evidence.map((r) => ({
+      label: r.claim, value: r.observed_pct,
+      note: `${r.total.toLocaleString()} records` })),
+    { unit: "%", limit: 10, empty: "No evidence ledger yet." });
+  const gapChart = B(d.gaps.map((g) => ({
+      label: g.gap, value: g.of ? Math.round(100 * g.have / g.of) : null,
+      note: `${g.have.toLocaleString()}/${g.of.toLocaleString()}` })),
+    { unit: "%", tone: "warn", limit: 8, empty: "No gaps recorded." });
+
   $("panel-body").innerHTML = `
     <h2 class="scope">Evidence &amp; Integrity</h2>
     <div class="scope-sub">${d.principle}</div>
-    <div class="lens" style="border-color:${allPass ? "var(--moss)" : "var(--red)"}">
-      <h3><span class="n">${allPass ? "✓" : "!"}</span>Integrity checks</h3>
-      <div class="kv"><span>Checks passed</span>
-        <b style="color:${allPass ? "var(--moss)" : "var(--red)"}">${d.checks_passed} / ${d.checks_total}</b></div>
-      <p class="dim" style="font-size:11.5px;margin-top:6px">Arithmetic reconciliation of the
-        sourced figures and the operator layer's honesty rules. A check that cannot fail proves nothing.</p>
-      ${checks}</div>
-    <div class="lens"><h3><span class="n">▤</span>Evidence ledger</h3>
-      <p class="dim" style="font-size:11.5px;margin-bottom:8px">
-        <span style="color:var(--moss)">■</span> observed ·
-        <span style="color:var(--sea)">■</span> sourced ·
-        <span style="color:var(--violet)">■</span> third-party ·
-        <span style="color:var(--amber)">■</span> modelled ·
-        <span style="color:var(--ink-faint)">■</span> unknown</p>
-      ${ledger}</div>
-    <div class="lens"><h3><span class="n">→</span>What would make it more accurate</h3>${gapRows}</div>`;
+    <div class="kpis">
+      ${kpi(`${d.checks_passed} / ${d.checks_total}`, "integrity checks passing")}
+      ${kpi(d.failed.length, "checks failing")}
+      ${kpi(d.evidence.length, "claims graded")}
+      ${kpi(d.gaps.length, "known gaps")}
+    </div>
+    ${tabify("acc", [
+      { name: "Checks", html: `
+        <div class="lens" style="border-color:${allPass ? "var(--moss)" : "var(--red)"}">
+          <h3><span class="n">${allPass ? "✓" : "!"}</span>Integrity checks</h3>
+          <p class="dim" style="font-size:11.5px;margin-bottom:8px">Arithmetic reconciliation
+            of the sourced figures and the operator layer's honesty rules. A check that
+            cannot fail proves nothing.</p>
+          ${checks}</div>` },
+      { name: "Evidence ledger", html: `
+        <div class="lens"><h3><span class="n">◎</span>How much of each claim we observed</h3>
+          ${observedChart}
+          <p class="dim" style="font-size:11px;margin-top:7px">"Observed" means TasMap
+            measured it directly. Everything else leans on a source, a directory or a
+            model — which is fine, as long as it is labelled.</p></div>
+        <div class="lens"><h3><span class="n">▤</span>Full grade mix per claim</h3>
+          <p class="dim" style="font-size:11.5px;margin-bottom:8px">
+            <span style="color:var(--moss)">■</span> observed ·
+            <span style="color:var(--sea)">■</span> sourced ·
+            <span style="color:var(--violet)">■</span> third-party ·
+            <span style="color:var(--amber)">■</span> modelled ·
+            <span style="color:var(--ink-faint)">■</span> unknown</p>
+          ${ledger}</div>` },
+      { name: "Gaps", html: `
+        <div class="lens"><h3><span class="n">→</span>What would make it more accurate</h3>
+          ${gapChart}
+          <div style="margin-top:12px">${gapRows}</div></div>` },
+      { name: "Principle", html: `
+        <div class="lens"><h3><span class="n">≣</span>How grading works</h3>
+          <p class="dim" style="font-size:12.5px;line-height:1.7">${d.principle}</p>
+          <p class="dim" style="font-size:11.5px;margin-top:10px">Generated
+            ${d.generated_at}.</p></div>` },
+    ])}`;
+  wireTabs($("panel-body"));
 }
 window.showAccuracy = showAccuracy;
 window.setCrm = setCrm;
@@ -1823,13 +2221,51 @@ window.goSuburb = goSuburb;
 window.goStreet = goStreet;
 window.openBusiness = openBusiness;
 
+/* ---------- deep links (#view=…, #business=…, #abn=…) ---------- *
+ * Every view used to be reachable only by clicking through this page, so a
+ * view could not be linked to, bookmarked, or opened from the command
+ * palette on another page -- and the browser's back button did nothing. The
+ * hash is the whole route; nothing else about navigation changes. */
+const HASH_VIEWS = {
+  map: () => showMap(),
+  island: () => showMap(),
+  startups: () => showStartups(),
+  sectors: () => showSectors(),
+  council: () => showCouncil(),
+  ecosystem: () => showEcosystem(),
+  pipeline: () => showPipeline(),
+  pulse: () => showStatePulse(),
+  oracle: () => showOracle(),
+  accuracy: () => showAccuracy(),
+};
+
+function routeFromHash() {
+  const raw = location.hash.replace(/^#/, "");
+  if (!raw) return false;
+  const [key, value] = raw.split("=");
+  if (key === "view" && HASH_VIEWS[value]) { HASH_VIEWS[value](); return true; }
+  if (key === "business" && /^\d+$/.test(value || "")) {
+    openBusiness(Number(value));
+    return true;
+  }
+  if (key === "abn" && /^\d+$/.test(value || "")) {
+    showAbrEntity(value);
+    return true;
+  }
+  return false;          // an unknown hash leaves the default view alone
+}
+
+window.addEventListener("hashchange", routeFromHash);
+
 (async function boot() {
   try {
     initMap();
     const markers = await api("/api/markers");
     allMarkers = markers.markers;
     drawMarkers(allMarkers);
-    await goIsland();
+    // The island is the default, and also what an unrecognised hash gets.
+    if (routeFromHash()) loadHeaderStats();
+    else await goIsland();          // goIsland fills the counters itself
   } catch (err) {
     $("panel-body").innerHTML =
       `<div class="lens"><h3>⚠ No data yet</h3>

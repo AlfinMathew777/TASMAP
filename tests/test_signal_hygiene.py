@@ -2,7 +2,7 @@
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -32,15 +32,23 @@ class TestSignalWindow(unittest.TestCase):
         self.con.close()
         self.tmp.cleanup()
 
-    def _signal(self, title, created_at):
+    def _signal(self, title, days_ago):
+        """Insert a signal `days_ago` days before now.
+
+        Dates here are relative on purpose. Written as fixed dates, these
+        fixtures silently aged out of the 30-day window and the test turned
+        red on a date with no code change behind it.
+        """
+        created_at = (datetime.now(timezone.utc)
+                      - timedelta(days=days_ago)).strftime("%Y-%m-%d %H:%M:%S")
         self.con.execute(
             """INSERT INTO signals (source, title, created_at)
                VALUES ('news', ?, ?)""", (title, created_at))
 
     def test_active_window_deduplicates_and_excludes_old_signals(self):
-        self._signal("Tourism grant opens - ABC News", "2026-09-06 10:00:00")
-        self._signal("Tourism grant opens - The Mercury", "2026-09-07 10:00:00")
-        self._signal("Old tourism grant", "2025-01-01 10:00:00")
+        self._signal("Tourism grant opens - ABC News", days_ago=3)
+        self._signal("Tourism grant opens - The Mercury", days_ago=2)
+        self._signal("Old tourism grant", days_ago=400)
         self.con.commit()
         active = active_signals(self.con, days=30)
         self.assertEqual(len(active), 1)

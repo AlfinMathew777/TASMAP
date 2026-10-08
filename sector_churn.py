@@ -13,8 +13,12 @@ Run:  python sector_churn.py
 """
 from db import init_db
 
-DATE_EXPR = ("date(substr(status_from,1,4)||'-'||substr(status_from,5,2)"
-             "||'-'||substr(status_from,7,2))")
+# ABR stores status_from as YYYYMMDD text, which already sorts
+# chronologically. Comparing the raw column against a YYYYMMDD bound is
+# therefore the same comparison as parsing both sides into dates -- but it
+# leaves the column untouched, so the index on it can be used. Rebuilding a
+# date for all 322,000 rows on every comparison is what made this slow.
+YMD = "strftime('%Y%m%d', 'now', {})"
 FABRIC_CLUSTER = ("Tourism", "Hospitality")
 YOUNG_MONTHS = 36
 
@@ -24,8 +28,8 @@ def _flow(con, status, months_back):
     return con.execute(
         f"""SELECT COUNT(*) FROM abr_entities
             WHERE status=? AND status_from IS NOT NULL
-              AND {DATE_EXPR} >= date('now','start of month','-{months_back} months')
-              AND {DATE_EXPR} < date('now','start of month')""",
+              AND status_from >= {YMD.format(f"'start of month','-{months_back} months'")}
+              AND status_from <  {YMD.format("'start of month'")}""",
         (status,)).fetchone()[0]
 
 
@@ -34,8 +38,8 @@ def _monthly(con, months_back=12):
         f"""SELECT substr(status_from,1,6) AS ym, status, COUNT(*) AS n
             FROM abr_entities
             WHERE status IN ('ACT','CAN') AND status_from IS NOT NULL
-              AND {DATE_EXPR} >= date('now','start of month','-{months_back} months')
-              AND {DATE_EXPR} < date('now','start of month')
+              AND status_from >= {YMD.format(f"'start of month','-{months_back} months'")}
+              AND status_from <  {YMD.format("'start of month'")}
             GROUP BY ym, status ORDER BY ym""").fetchall()
     out = {}
     for r in rows:
@@ -53,7 +57,7 @@ def _fabric(con):
     young = con.execute(
         f"""SELECT COUNT(*) FROM businesses b JOIN abr_entities e ON e.abn=b.abn
             WHERE b.sector IN ({marks}) AND e.status_from IS NOT NULL
-              AND {DATE_EXPR} >= date('now','-{YOUNG_MONTHS} months')""",
+              AND e.status_from >= {YMD.format(f"'-{YOUNG_MONTHS} months'")}""",
         FABRIC_CLUSTER).fetchone()[0]
     return {
         "cluster": " + ".join(FABRIC_CLUSTER),
@@ -71,7 +75,7 @@ def _outflow_by_category(con):
         f"""SELECT category, COUNT(*) AS n FROM abr_entities
             WHERE status='CAN' AND category IS NOT NULL
               AND status_from IS NOT NULL
-              AND {DATE_EXPR} >= date('now','start of month','-12 months')
+              AND status_from >= {YMD.format("'start of month','-12 months'")}
             GROUP BY category ORDER BY n DESC LIMIT 12""").fetchall()]
     if not rows:
         return None

@@ -6,6 +6,9 @@
 <title>TasMap — Data by topic</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/figure.css">
+<script src="/figure.js"></script>
 <style>
   body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif; margin: 0; }
   a { text-decoration: none; }
@@ -100,9 +103,8 @@
   .cbtn:hover { background: rgba(255,255,255,.05); }
 </style>
 </head>
-<body>
+<body data-page="topics">
 <div class="wrap">
-  <div class="crumbs"><a href="/home.html">TasMap</a> · <a href="/">map</a> · <a href="/regions.html">councils</a> · <a href="/compare.html">compare</a></div>
   <h1>Data by topic</h1>
   <p class="sub">Every figure TasMap holds for Tasmania's 29 councils, grouped by topic.
      Each card shows what the metric counts, the median council, and the spread from lowest
@@ -204,13 +206,18 @@ function render() {
     const bySub = {};
     d.metrics.forEach(m => (bySub[m.subtopic] = bySub[m.subtopic] || []).push(m));
     for (const [sub, list] of Object.entries(bySub)) {
+      // TasFigure.card is the shared figure component, so a metric reads the
+      // same here, on the sector dashboard, and anywhere else it appears.
       secs.push(`<p class="sectionhead">${d.label} · <i>${sub}</i> · ${list.length}</p>
-                 <div class="grid">${list.map(cardHtml).join('')}</div>`);
+                 <div class="grid">${list.map(TasFigure.card).join('')}</div>`);
     }
   }
   E('sections').innerHTML = secs.join('');
-  document.querySelectorAll('.card').forEach(c =>
-    c.addEventListener('click', () => openDetail(c.dataset.metric)));
+  document.querySelectorAll('.fig').forEach(c =>
+    c.addEventListener('click', () => {
+      history.replaceState(null, '', '#' + c.dataset.metric);
+      TasFigure.open(c.dataset.metric);
+    }));
 }
 
 async function openDetail(metric) {
@@ -268,12 +275,26 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(
     `<div class="topic on" data-t=""><b>All topics</b><span>${CAT.total_metrics} metrics</span></div>` +
     Object.entries(CAT.topics).map(([k, d]) =>
       `<div class="topic" data-t="${k}"><b>${d.label}</b><span>${d.count} metric${d.count>1?'s':''}</span></div>`).join('');
-  document.querySelectorAll('.topic').forEach(t => t.addEventListener('click', () => {
+  const selectTopic = (t) => {
     document.querySelectorAll('.topic').forEach(x => x.classList.remove('on'));
     t.classList.add('on'); FILTER = t.dataset.t || null; render();
-  }));
-  render();
+  };
+  document.querySelectorAll('.topic').forEach(t =>
+    t.addEventListener('click', () => { selectTopic(t); history.replaceState(null, '',
+      t.dataset.t ? '?topic=' + t.dataset.t : location.pathname); }));
+
+  // ?topic=health#obese opens the right topic and the right metric, so a
+  // single figure can be linked to from the palette or sent to someone.
+  const wantTopic = new URLSearchParams(location.search).get('topic');
+  const tab = wantTopic && document.querySelector(`.topic[data-t="${CSS.escape(wantTopic)}"]`);
+  if (tab) selectTopic(tab); else render();
+
+  const wantMetric = location.hash.replace(/^#/, '');
+  const known = Object.values(CAT.topics).flatMap(t => t.metrics)
+                      .some(m => m.metric === wantMetric);
+  if (known) TasFigure.open(wantMetric);
 })().catch(e => E('sections').innerHTML = `<p class="sub">Error: ${e.message}</p>`);
 </script>
+<script src="/shell.js"></script>
 </body>
 </html>

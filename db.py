@@ -154,6 +154,9 @@ CREATE TABLE IF NOT EXISTS abr_entities (
     postcode TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_abr_postcode ON abr_entities(postcode);
+-- NOTE: status_from and category are NOT declared here -- they are added by
+-- the migrations in init_db(), because DBs exist that predate them. Indexes
+-- over those columns therefore cannot live in this script; see INDEXES below.
 
 CREATE TABLE IF NOT EXISTS enrich_log (
     business_id INTEGER PRIMARY KEY,
@@ -363,6 +366,19 @@ CREATE INDEX IF NOT EXISTS idx_site_checks_quality ON site_checks(quality);
 """
 
 
+# Indexes over columns that the migrations in init_db() add, so they must be
+# created AFTER those migrations have run -- putting them in SCHEMA fails on a
+# fresh database with "no such column".
+INDEXES = """
+-- The startup radar asks "active, GST-registered, registered since <date>"
+-- across all 322,000 ABR rows. Without this it was a full table scan per
+-- query (the postcode roll-up alone took 2.0s); with it, 16ms. The column
+-- order matches the filter: the two equalities first, then the range.
+CREATE INDEX IF NOT EXISTS idx_abr_active_since
+    ON abr_entities(status, gst_status, status_from);
+"""
+
+
 def init_db(db_path=None):
     """Create schema if missing; returns an open connection."""
     con = connect(db_path)
@@ -407,5 +423,6 @@ def init_db(db_path=None):
     ]:
         if col not in cols:
             con.execute(f"ALTER TABLE businesses ADD COLUMN {col} {decl}")
+    con.executescript(INDEXES)
     con.commit()
     return con
